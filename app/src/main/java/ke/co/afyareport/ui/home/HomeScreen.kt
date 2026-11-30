@@ -99,17 +99,17 @@ fun HomeScreen(
                     Text(
                         greeting,
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.8f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         "Diabetes and Hypertension",
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         "MOH 222 register" + (if (lastVisit != null) "  •  last visit $lastVisit" else ""),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.78f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Row(Modifier.fillMaxWidth()) {
