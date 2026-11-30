@@ -1,9 +1,11 @@
 package ke.co.afyareport.ui.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,7 +31,7 @@ fun Button(
     )
 }
 
-/** Drop-in for material3.OutlinedButton. */
+/** Drop-in for material3.OutlinedButton, with a bold ink outline. */
 @Composable
 fun OutlinedButton(
     onClick: () -> Unit,
@@ -37,11 +39,13 @@ fun OutlinedButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     androidx.compose.material3.OutlinedButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         shape = ButtonShape,
+        border = BorderStroke(1.5.dp, if (enabled) scheme.primary else scheme.outline.copy(alpha = 0.4f)),
         contentPadding = ButtonPadding,
         content = content
     )

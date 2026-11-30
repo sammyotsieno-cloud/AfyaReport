@@ -23,7 +23,7 @@ fun TopAppBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     androidx.compose.material3.TopAppBar(
-        title = { ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() } },
+        title = { ProvideTextStyle(MaterialTheme.typography.headlineSmall) { title() } },
         modifier = modifier,
         navigationIcon = navigationIcon,
         actions = actions,
@@ -47,6 +47,7 @@ fun Card(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shadowElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) { Column(content = content) }
 }
@@ -62,6 +63,7 @@ fun Card(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shadowElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) { Column(content = content) }
 }
