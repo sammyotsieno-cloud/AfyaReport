@@ -1,7 +1,10 @@
 package ke.co.afyareport.domain
 
 /*
- * RULE: every register and every report in the app is listed here, and screens only read these lists.
+ * RULES
+ * 1. Every register and every report in the app is listed here, and screens only read these lists.
+ * 2. Every register declares ALL the parameters of its book in [RegisterSpec.fields] (the daily register
+ *    still uses FormField) and has a compulsory-fields route, so the clinician can choose what is a must.
  * To add one: add an entry below, then add its screen and route in MainActivity.
  */
 
@@ -17,16 +20,18 @@ object Purposes {
 }
 
 data class RegisterSpec(
+    val id: String,
     val moh: String,
     val name: String,
     val purpose: String,
     val about: String,
     val openRoute: String,
     val counted: Counted,
+    val settingsRoute: String,
+    val settingsLabel: String = "Compulsory fields",
     val addRoute: String? = null,
     val addLabel: String = "",
-    val settingsRoute: String? = null,
-    val settingsLabel: String = ""
+    val fields: List<FieldSpec> = emptyList()
 )
 
 data class ReportSpec(
@@ -42,26 +47,29 @@ fun mohNumber(moh: String): Int = moh.filter { it.isDigit() }.toIntOrNull() ?: I
 
 val registerCatalog = listOf(
     RegisterSpec(
+        id = "moh222",
         moh = "MOH 222",
         name = "Daily register",
         purpose = Purposes.DIABETES_HYPERTENSION,
         about = "One line for every visit: measurements, sugar, diagnosis, treatment, foot and TB screening.",
         openRoute = "book",
         counted = Counted.VISITS,
-        addRoute = "visit/0?patientNo=",
-        addLabel = "Add a visit",
         settingsRoute = "settings",
-        settingsLabel = "Compulsory fields"
+        addRoute = "visit/0?patientNo=",
+        addLabel = "Add a visit"
     ),
     RegisterSpec(
+        id = "moh270",
         moh = "MOH 270",
         name = "Permanent register",
         purpose = Purposes.DIABETES_HYPERTENSION,
         about = "One line for every patient, written once at enrolment: contacts, diagnosis, complications, treatment.",
         openRoute = "patients",
         counted = Counted.PATIENTS,
+        settingsRoute = "compulsory/moh270",
         addRoute = "addpatient",
-        addLabel = "Enrol a patient"
+        addLabel = "Enrol a patient",
+        fields = Fields270.all
     )
 )
 

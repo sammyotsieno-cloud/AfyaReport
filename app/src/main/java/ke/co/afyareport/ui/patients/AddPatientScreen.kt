@@ -11,61 +11,78 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import ke.co.afyareport.ui.theme.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import ke.co.afyareport.data.AppDatabase
+import ke.co.afyareport.data.RegisterEntryEntity
 import ke.co.afyareport.data.Repo
-import ke.co.afyareport.domain.Keys
+import ke.co.afyareport.data.valuesToJson
+import ke.co.afyareport.domain.FieldPrefs
 import ke.co.afyareport.domain.buildFacts
 import ke.co.afyareport.domain.patientKey
+import ke.co.afyareport.domain.registerCatalog
 import ke.co.afyareport.domain.suggestPatients
+import ke.co.afyareport.ui.common.FieldForm
 import ke.co.afyareport.ui.common.Notice
-import ke.co.afyareport.ui.common.NumberField
-import ke.co.afyareport.ui.common.SingleChoice
 import ke.co.afyareport.ui.common.SuggestionPanel
 import ke.co.afyareport.ui.theme.AfyaTopBar
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.OutlinedButton
+import ke.co.afyareport.ui.theme.OutlinedTextField
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.Period
 
-/** Adds a patient to the list without a visit. Warns about numbers or people already in the system. */
+/** Enrols a patient in the permanent register (MOH 270) with every column of the book. */
 @Composable
 fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val register = remember { registerCatalog.first { it.id == "moh270" } }
+    val required = remember { FieldPrefs(context).required(register.id, register.fields) }
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
-    var no by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var sex by remember { mutableStateOf("") }
-    var age by remember { mutableStateOf("") }
+    val today = remember { LocalDate.now() }
+    val values = remember { mutableStateMapOf("date" to today.toEpochDay().toString()) }
+    var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
-    val today = remember { LocalDate.now() }
+    val no = values["patientNo"].orEmpty()
+    val name = values["name"].orEmpty()
+    val sex = values["sex"].orEmpty()
+    val typedAge = values["age"]?.trim()?.toIntOrNull()
+    val dobDay = values["dob"]?.toLongOrNull()
+    val ageNum = typedAge ?: dobDay?.let { Period.between(LocalDate.ofEpochDay(it), today).years }
     val facts = remember(patients, visits) { buildFacts(patients, visits) }
     val key = patientKey(no)
     val exists = patients.firstOrNull { it.patientKey == key && key.isNotEmpty() }
-    val ageNum = age.trim().toIntOrNull()
     val suggestions = remember(facts, no, name, ageNum, sex) {
         suggestPatients(facts, no, name, ageNum, sex, today)
     }.filter { it.facts.patient.id !in dismissed }
 
+    fun filled(id: String): Boolean = when (id) {
+        "age" -> !values["age"].isNullOrBlank() || !values["dob"].isNullOrBlank()
+        else -> !values[id].isNullOrBlank()
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = { AfyaTopBar(title = "Add a patient", onBack = onBack) }
+        topBar = { AfyaTopBar(title = "Enrol a patient", onBack = onBack) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -76,7 +93,8 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                "Enrol a patient now and add their visits later. The patient joins the list by number.",
+                "Enrol a patient as the permanent register (MOH 270) records them. Fill what you have. " +
+                    "Fields marked * are compulsory, and you can change that from the register's card.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -84,8 +102,10 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
 
             OutlinedTextField(
                 value = no,
-                onValueChange = { no = it; error = null },
+                onValueChange = { values["patientNo"] = it; error = null },
                 label = { Text("Patient number *") },
+                isError = errors.containsKey("patientNo"),
+                supportingText = { errors["patientNo"]?.let { Text(it) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth()
@@ -100,16 +120,15 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                     Text("Open that patient")
                 }
             }
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Name (optional)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth()
+
+            FieldForm(
+                fields = register.fields,
+                values = values,
+                required = required,
+                errors = errors,
+                skip = setOf("patientNo"),
+                onChange = { error = null }
             )
-            SingleChoice("Sex", Keys.sex, sex, { sex = it })
-            NumberField("Age (years)", age, { age = it }, decimal = false)
 
             SuggestionPanel(
                 suggestions = suggestions,
@@ -121,14 +140,21 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             Button(
                 onClick = {
                     if (saving) return@Button
+                    val missing = register.fields.filter { it.id in required && !filled(it.id) }
+                    errors = missing.associate { it.id to "Fill this in." }
                     when {
                         key.isEmpty() -> error = "Enter the patient number."
                         exists != null -> error = "That number is already enrolled."
-                        age.isNotBlank() && ageNum?.let { it in 0..120 } != true -> error = "Age must be between 0 and 120."
+                        values["age"].orEmpty().isNotBlank() && typedAge?.let { it in 0..120 } != true ->
+                            error = "Age must be between 0 and 120."
+                        missing.isNotEmpty() -> error = "Fill in the compulsory fields marked *."
                         else -> {
                             saving = true
                             scope.launch {
                                 val (p, _) = repo.registerPatient(no, name, sex, ageNum)
+                                AppDatabase.get(context).entryDao().put(
+                                    RegisterEntryEntity(register.id, p.id, valuesToJson(values.toMap()))
+                                )
                                 saving = false
                                 onSaved(p.id)
                             }

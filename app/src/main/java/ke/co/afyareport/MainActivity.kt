@@ -58,6 +58,7 @@ import ke.co.afyareport.ui.patients.VisitSummaryScreen
 import ke.co.afyareport.ui.report.CountsScreen
 import ke.co.afyareport.ui.report.ReportScreen
 import ke.co.afyareport.ui.reports.ReportsScreen
+import ke.co.afyareport.ui.settings.CompulsoryFieldsScreen
 import ke.co.afyareport.ui.settings.SettingsScreen
 import ke.co.afyareport.ui.theme.AfyaTheme
 import ke.co.afyareport.ui.theme.IndexTab
@@ -96,7 +97,7 @@ private val tabs = listOf(
 /** Which tab each screen belongs to. Screens not listed here (forms, patient page) hide the bar. */
 private val baseTabOf = mapOf(
     "home" to "home", "backup" to "home",
-    "collect" to "collect", "book" to "collect", "patients" to "collect", "settings" to "collect",
+    "collect" to "collect", "compulsory/{registerId}" to "collect", "book" to "collect", "patients" to "collect", "settings" to "collect",
     "reports" to "reports", "report" to "reports", "counts" to "reports"
 )
 
@@ -280,6 +281,15 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
             }
             composable("settings") {
                 SettingsScreen(prefs = prefs, onBack = { nav.popBackStack() })
+            }
+            composable(
+                route = "compulsory/{registerId}",
+                arguments = listOf(navArgument("registerId") { type = NavType.StringType })
+            ) { be ->
+                CompulsoryFieldsScreen(
+                    registerId = be.arguments?.getString("registerId") ?: "",
+                    onBack = { nav.popBackStack() }
+                )
             }
         }
     }

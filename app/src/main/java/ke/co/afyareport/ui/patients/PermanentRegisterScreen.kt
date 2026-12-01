@@ -23,14 +23,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import ke.co.afyareport.data.AppDatabase
 import ke.co.afyareport.data.PatientEntity
 import ke.co.afyareport.data.Repo
 import ke.co.afyareport.data.VisitEntity
-import ke.co.afyareport.domain.Choice
-import ke.co.afyareport.domain.Keys
+import ke.co.afyareport.data.parseValues
+import ke.co.afyareport.domain.KeyItem
+import ke.co.afyareport.domain.Keys270
+import ke.co.afyareport.domain.lettersOf
+import ke.co.afyareport.domain.visitToEnrolment
 import ke.co.afyareport.ui.theme.AfyaTopBar
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.Card
@@ -48,61 +53,86 @@ import java.time.format.DateTimeFormatter
 private const val NEWEST_FIRST = true
 
 private val dateFmt = DateTimeFormatter.ofPattern("d/M/yy")
+private val C = TextAlign.Center
 
 private val columns = listOf(
-    GridColumn("Patient\nNo.", 62.dp, TextAlign.Center),
+    GridColumn("Patient\nNo.", 62.dp, C),
     GridColumn("Name", 116.dp),
-    GridColumn("Date", 58.dp, TextAlign.Center),
-    GridColumn("Serial\nNo.", 46.dp, TextAlign.Center),
-    GridColumn("Age\n(years)", 52.dp, TextAlign.Center),
-    GridColumn("Sex", 40.dp, TextAlign.Center),
-    GridColumn("Diagnosis\n(1)", 82.dp, TextAlign.Center),
-    GridColumn("Complications\n/Co-morbidities\n(2)", 112.dp, TextAlign.Center),
-    GridColumn("Treatment\n(3)", 82.dp, TextAlign.Center),
-    GridColumn("NHIF\n(Y/N)", 52.dp, TextAlign.Center),
+    GridColumn("Date", 58.dp, C),
+    GridColumn("Serial\nNo.", 46.dp, C),
+    GridColumn("Age\n(years)", 52.dp, C),
+    GridColumn("Sex", 40.dp, C),
+    GridColumn("Occupation", 96.dp),
+    GridColumn("Telephone\nNo.", 104.dp),
+    GridColumn("Sub\nCounty", 84.dp),
+    GridColumn("Village /\nEstate", 90.dp),
+    GridColumn("Landmark", 96.dp),
+    GridColumn("Treatment\nsupporter", 110.dp),
+    GridColumn("Supporter\ncontact", 104.dp),
+    GridColumn("Relation-\nship", 84.dp),
+    GridColumn("Diagnosis\n(1)", 82.dp, C),
+    GridColumn("Year of\ndiagnosis", 76.dp, C),
+    GridColumn("Complications\n/Co-morbidities\n(2)", 112.dp, C),
+    GridColumn("Treatment\n(3)", 82.dp, C),
+    GridColumn("NHIF\n(Y/N)", 52.dp, C),
+    GridColumn("Patient\nstatus", 72.dp, C),
+    GridColumn("Next visit\n(TCA)", 76.dp, C),
     GridColumn("Remarks", 150.dp)
 )
 
-private class RegisterEntry(val patient: PatientEntity, val cells: List<String>)
+private class Line(val patient: PatientEntity, val cells: List<String>)
 
-/** "a1,b2" or "be" becomes "a, b". Words such as NIL are left alone. */
-private fun codes(raw: String, keepDigits: Boolean = false): String {
-    if (raw.length > 1 && raw.all { it.isUpperCase() }) return raw
-    val pattern = if (keepDigits) Regex("[a-zA-Z]\\d*") else Regex("[a-zA-Z]")
-    return pattern.findAll(raw).map { it.value }.distinct().joinToString(", ")
-}
+private fun dayOf(v: String?): LocalDate? = v?.toLongOrNull()?.let { LocalDate.ofEpochDay(it) }
 
-private fun buildEntries(patients: List<PatientEntity>, visits: List<VisitEntity>): List<RegisterEntry> {
+private fun build(
+    patients: List<PatientEntity>,
+    visits: List<VisitEntity>,
+    entries: Map<Long, Map<String, String>>
+): List<Line> {
     val first = visits.groupBy { it.patientId }
         .mapValues { (_, v) -> v.minWithOrNull(compareBy<VisitEntity>({ it.visitDate }, { it.id })) }
 
-    class Enrol(val p: PatientEntity, val day: LocalDate, val v: VisitEntity?)
+    class Row(val p: PatientEntity, val vals: Map<String, String>, val day: LocalDate)
 
-    val enrolments = patients.map { p ->
-        val v = first[p.id]
-        val day = if (v != null) LocalDate.ofEpochDay(v.visitDate)
-        else Instant.ofEpochMilli(p.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
-        Enrol(p, day, v)
-    }.sortedWith(compareBy<Enrol>({ it.day }, { it.p.id }))
+    val rows = patients.map { p ->
+        val fv = first[p.id]
+        val vals = entries[p.id] ?: fv?.let { visitToEnrolment(it) } ?: emptyMap()
+        val day = dayOf(vals["date"]) ?: fv?.let { LocalDate.ofEpochDay(it.visitDate) }
+            ?: Instant.ofEpochMilli(p.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
+        Row(p, vals, day)
+    }.sortedWith(compareBy<Row>({ it.day }, { it.p.id }))
 
     val serials = HashMap<LocalDate, Int>()
-    val out = enrolments.map { e ->
-        val serial = (serials[e.day] ?: 0) + 1
-        serials[e.day] = serial
-        RegisterEntry(
-            e.p,
+    val out = rows.map { r ->
+        val serial = (serials[r.day] ?: 0) + 1
+        serials[r.day] = serial
+        val v = r.vals
+        fun t(id: String) = v[id].orEmpty()
+        Line(
+            r.p,
             listOf(
-                e.p.patientNo,
-                e.p.name.ifBlank { "-" },
-                e.day.format(dateFmt),
+                r.p.patientNo,
+                r.p.name,
+                r.day.format(dateFmt),
                 serial.toString(),
-                e.p.age?.toString() ?: "-",
-                e.p.sex.ifBlank { "-" },
-                codes(e.v?.diagnosis.orEmpty()),
-                codes(e.v?.complications.orEmpty()),
-                codes(e.v?.treatment.orEmpty()),
-                e.v?.nhif.orEmpty().ifBlank { "-" },
-                e.v?.remarks.orEmpty()
+                r.p.age?.toString().orEmpty(),
+                r.p.sex,
+                t("occupation"),
+                t("phone"),
+                t("subCounty"),
+                t("village"),
+                t("landmark"),
+                t("supporterName"),
+                t("supporterContact"),
+                t("supporterRelationship"),
+                Keys270.diagnosis.lettersOf(t("diagnosis")),
+                t("yearOfDiagnosis"),
+                Keys270.complications.lettersOf(t("complications")),
+                Keys270.treatment.lettersOf(t("treatment")),
+                t("nhif"),
+                Keys270.status.lettersOf(t("status")),
+                dayOf(v["nextVisit"])?.format(dateFmt).orEmpty(),
+                t("remarks")
             )
         )
     }
@@ -116,27 +146,29 @@ fun PermanentRegisterScreen(
     onOpenPatient: (Long) -> Unit,
     onAdd: () -> Unit
 ) {
+    val context = LocalContext.current
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
+    val entryFlow = remember { AppDatabase.get(context).entryDao().observe("moh270") }
+    val entryRows by entryFlow.collectAsState(initial = emptyList())
     var query by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
 
-    val entries = remember(patients, visits) { buildEntries(patients, visits) }
-    val shown = remember(entries, query) {
+    val entries = remember(entryRows) { entryRows.associate { it.patientId to parseValues(it.valuesJson) } }
+    val lines = remember(patients, visits, entries) { build(patients, visits, entries) }
+    val shown = remember(lines, query) {
         val q = query.trim()
-        if (q.isEmpty()) entries
-        else entries.filter { it.patient.patientNo.contains(q, ignoreCase = true) || it.patient.name.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) lines
+        else lines.filter { it.patient.patientNo.contains(q, ignoreCase = true) || it.patient.name.contains(q, ignoreCase = true) }
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = { AfyaTopBar(title = "Permanent register", onBack = onBack) }
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)
-        ) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
             Text(
-                "MOH 270 - ${entries.size} ENROLLED" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
+                "MOH 270 - ${lines.size} ENROLLED" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
                 style = EyebrowStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
@@ -154,7 +186,7 @@ fun PermanentRegisterScreen(
                 rows = shown.map { it.cells },
                 frozen = 2,
                 modifier = Modifier.weight(1f),
-                emptyText = if (entries.isEmpty()) "No patients enrolled yet." else "No match.",
+                emptyText = if (lines.isEmpty()) "No patients enrolled yet." else "No match.",
                 onRowClick = { idx -> onOpenPatient(shown[idx].patient.id) }
             )
             Row(
@@ -169,12 +201,12 @@ fun PermanentRegisterScreen(
             if (showKey) {
                 Card(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(
-                        Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(12.dp),
+                        Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        KeyColumn("1. Diagnosis", Keys.diagnosis, Modifier.weight(1f))
-                        KeyColumn("2. Complications", Keys.complicationKinds, Modifier.weight(1f))
-                        KeyColumn("3. Treatment", Keys.treatment, Modifier.weight(1f))
+                        KeyColumn("1. Diagnosis", Keys270.diagnosis, Modifier.weight(1f))
+                        KeyColumn("2. Complications", Keys270.complications, Modifier.weight(1f))
+                        KeyColumn("3. Treatment", Keys270.treatment, Modifier.weight(1f))
                     }
                 }
             }
@@ -183,9 +215,11 @@ fun PermanentRegisterScreen(
 }
 
 @Composable
-private fun KeyColumn(title: String, items: List<Choice>, modifier: Modifier = Modifier) {
+private fun KeyColumn(title: String, items: List<KeyItem>, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(title, style = MaterialTheme.typography.labelLarge, textDecoration = TextDecoration.Underline)
-        items.forEach { Text("${it.code}. ${it.label}", style = MaterialTheme.typography.bodySmall) }
+        items.filter { it.letter() != null }.forEach {
+            Text("${it.letter()}. ${it.label}", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

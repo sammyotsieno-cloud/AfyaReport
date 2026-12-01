@@ -8,12 +8,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PatientEntity::class, VisitEntity::class, MonthCountsEntity::class],
-    version = 2,
+    entities = [PatientEntity::class, VisitEntity::class, MonthCountsEntity::class, RegisterEntryEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
+    abstract fun entryDao(): EntryDao
 
     companion object {
         const val NAME = "afya_dmhtn.db"
@@ -27,12 +28,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Registers can keep their own fields per patient, so the permanent register holds every column of its book. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `register_entries` (`registerId` TEXT NOT NULL, `patientId` INTEGER NOT NULL, `valuesJson` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`registerId`, `patientId`), FOREIGN KEY(`patientId`) REFERENCES `patients`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_register_entries_patientId` ON `register_entries` (`patientId`)")
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
     }
