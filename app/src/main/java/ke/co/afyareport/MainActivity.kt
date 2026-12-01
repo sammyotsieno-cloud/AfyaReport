@@ -50,6 +50,7 @@ import ke.co.afyareport.ui.home.HomeScreen
 import ke.co.afyareport.ui.patients.AddPatientScreen
 import ke.co.afyareport.ui.patients.PatientDetailScreen
 import ke.co.afyareport.ui.patients.PatientsScreen
+import ke.co.afyareport.ui.patients.PermanentRegisterScreen
 import ke.co.afyareport.ui.patients.VisitSummaryScreen
 import ke.co.afyareport.ui.report.CountsScreen
 import ke.co.afyareport.ui.report.ReportScreen
@@ -222,7 +223,7 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
                 )
             }
             composable("patients") {
-                PatientsScreen(
+                PermanentRegisterScreen(
                     repo = repo,
                     onBack = { nav.popBackStack() },
                     onOpenPatient = { id -> nav.navigate("patient/$id") },
