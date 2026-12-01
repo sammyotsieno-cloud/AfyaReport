@@ -6,6 +6,15 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import ke.co.afyareport.ui.theme.Button
+import ke.co.afyareport.ui.theme.EyebrowStyle
+import ke.co.afyareport.ui.theme.RegisterShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -182,7 +191,7 @@ fun ReportScreen(repo: Repo, onBack: () -> Unit, onCounts: () -> Unit) {
                     }
                     context.startActivity(Intent.createChooser(send, "Share report"))
                 }) { Text("Share as text") }
-                OutlinedButton(onClick = {
+                Button(onClick = {
                     pdfLauncher.launch("MOH740-${from}-to-${to}.pdf")
                 }) { Text("Save as PDF") }
             }
@@ -198,6 +207,7 @@ fun ReportScreen(repo: Repo, onBack: () -> Unit, onCounts: () -> Unit) {
                 }
                 report.notes.forEach { Notice(it, warning = true) }
                 Table740(report.rows)
+                SignatureLines()
             }
         }
     }
@@ -205,93 +215,141 @@ fun ReportScreen(repo: Repo, onBack: () -> Unit, onCounts: () -> Unit) {
 
 @Composable
 private fun Table740(rows: List<Row740>) {
+    val s = MaterialTheme.colorScheme
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RegisterShape,
+        color = s.surfaceContainerLowest,
+        shadowElevation = 3.dp,
+        border = BorderStroke(1.5.dp, s.outline)
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .background(s.surfaceVariant)
+                    .columnRules(s.outline)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("", Modifier.weight(1f))
+                Text("INDICATOR", Modifier.weight(1f), style = EyebrowStyle, color = s.onSurfaceVariant)
                 HeaderCell("Male")
                 HeaderCell("Female")
                 HeaderCell("Total")
             }
             rows.forEach { r ->
                 Line740(r)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = s.outlineVariant)
+            }
+        }
+    }
+}
+
+/** Vertical column rules, drawn where the three number columns start. */
+private fun Modifier.columnRules(color: Color): Modifier = drawBehind {
+    val end = size.width - 12.dp.toPx()
+    for (k in 1..3) {
+        val x = end - 52.dp.toPx() * k
+        drawLine(color, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+    }
+}
+
+/** Double rule along the top edge, as above a ledger total. */
+private fun Modifier.doubleRuleTop(color: Color): Modifier = drawBehind {
+    drawLine(color, Offset(0f, 1.dp.toPx()), Offset(size.width, 1.dp.toPx()), 1.5.dp.toPx())
+    drawLine(color, Offset(0f, 4.5.dp.toPx()), Offset(size.width, 4.5.dp.toPx()), 1.5.dp.toPx())
+}
+
+@Composable
+private fun HeaderCell(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.End,
+        modifier = Modifier.width(52.dp).padding(end = 6.dp)
+    )
+}
+
+@Composable
+private fun Line740(r: Row740) {
+    val s = MaterialTheme.colorScheme
+    when (r.kind) {
+        RowKind.SECTION -> Text(
+            r.label,
+            style = MaterialTheme.typography.titleSmall,
+            color = s.onPrimary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(s.primary)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+        RowKind.SUBHEAD -> Text(
+            r.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = s.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(s.surfaceContainer)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+        else -> {
+            val isTotal = r.kind == RowKind.LINE && r.label.startsWith("Total", ignoreCase = true)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .columnRules(s.outlineVariant)
+                    .then(if (isTotal) Modifier.doubleRuleTop(s.onSurface) else Modifier)
+                    .padding(
+                        start = if (r.kind == RowKind.BAND) 28.dp else 12.dp,
+                        end = 12.dp, top = 8.dp, bottom = 8.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    r.label,
+                    style = when {
+                        isTotal -> MaterialTheme.typography.titleSmall
+                        r.kind == RowKind.BAND -> MaterialTheme.typography.bodySmall
+                        else -> MaterialTheme.typography.bodyMedium
+                    },
+                    color = s.onSurface,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
+                NumberCell(r.male, isTotal)
+                NumberCell(r.female, isTotal)
+                NumberCell(r.total, isTotal)
             }
         }
     }
 }
 
 @Composable
-private fun HeaderCell(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        textAlign = TextAlign.End,
-        modifier = Modifier.width(52.dp)
-    )
-}
-
-@Composable
-private fun Line740(r: Row740) {
-    when (r.kind) {
-        RowKind.SECTION -> Text(
-            r.label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primary)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        )
-        RowKind.SUBHEAD -> Text(
-            r.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        )
-        else -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = if (r.kind == RowKind.BAND) 28.dp else 12.dp,
-                    end = 12.dp, top = 8.dp, bottom = 8.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                r.label,
-                style = if (r.kind == RowKind.BAND) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f).padding(end = 8.dp)
-            )
-            NumberCell(r.male)
-            NumberCell(r.female)
-            NumberCell(r.total)
-        }
-    }
-}
-
-@Composable
-private fun NumberCell(value: String) {
+private fun NumberCell(value: String, bold: Boolean = false) {
     Text(
         value,
-        style = NumeralStyle,
+        style = if (bold) NumeralStyle.copy(fontWeight = FontWeight.Bold) else NumeralStyle,
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.End,
-        modifier = Modifier.width(52.dp)
+        modifier = Modifier.width(52.dp).padding(end = 6.dp)
     )
+}
+
+@Composable
+private fun SignatureLines() {
+    val s = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            HorizontalDivider(color = s.onSurface, thickness = 1.5.dp)
+            Text("Prepared by", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+        }
+        Column(Modifier.width(110.dp)) {
+            HorizontalDivider(color = s.onSurface, thickness = 1.5.dp)
+            Text("Date", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+        }
+    }
 }
 
 private fun reportText(period: String, report: Report740): String {
