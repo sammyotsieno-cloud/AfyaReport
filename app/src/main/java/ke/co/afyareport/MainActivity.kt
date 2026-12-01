@@ -43,6 +43,8 @@ import androidx.navigation.navArgument
 import ke.co.afyareport.data.Repo
 import ke.co.afyareport.domain.DraftStore
 import ke.co.afyareport.domain.RegisterPrefs
+import ke.co.afyareport.domain.registerCatalog
+import ke.co.afyareport.domain.reportCatalog
 import ke.co.afyareport.ui.backup.BackupScreen
 import ke.co.afyareport.ui.book.BookScreen
 import ke.co.afyareport.ui.book.DailyRegisterScreen
@@ -92,11 +94,16 @@ private val tabs = listOf(
 )
 
 /** Which tab each screen belongs to. Screens not listed here (forms, patient page) hide the bar. */
-private val tabOf = mapOf(
+private val baseTabOf = mapOf(
     "home" to "home", "backup" to "home",
     "collect" to "collect", "book" to "collect", "patients" to "collect", "settings" to "collect",
     "reports" to "reports", "report" to "reports", "counts" to "reports"
 )
+
+/** Every register and report in the catalog gets its bottom-bar tab automatically. */
+private val tabOf: Map<String, String> = baseTabOf +
+    registerCatalog.flatMap { r -> listOfNotNull(r.openRoute, r.settingsRoute).map { it to "collect" } } +
+    reportCatalog.map { it.route to "reports" }
 
 private val roots = setOf("home", "collect", "reports")
 
@@ -183,18 +190,12 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
                     onContinueDraft = { nav.navigate(visitRoute(0L)) },
                     onAddVisit = { nav.navigate(visitRoute(0L)) },
                     onReport = { nav.navigate("report") },
-                    onBook = { nav.navigate("book") },
+                    onOpen = { r -> nav.navigate(r) },
                     onBackup = { nav.navigate("backup") }
                 )
             }
             composable("collect") {
-                CollectScreen(
-                    repo = repo,
-                    onAddVisit = { nav.navigate(visitRoute(0L)) },
-                    onBook = { nav.navigate("book") },
-                    onPatients = { nav.navigate("patients") },
-                    onSettings = { nav.navigate("settings") }
-                )
+                CollectScreen(repo = repo, onOpen = { r -> nav.navigate(r) })
             }
             composable("reports") {
                 ReportsScreen(onOpen = { r -> nav.navigate(r) })

@@ -32,7 +32,7 @@ import ke.co.afyareport.data.Repo
 import ke.co.afyareport.domain.DraftStore
 import ke.co.afyareport.domain.asDate
 import ke.co.afyareport.domain.dayFormat
-import ke.co.afyareport.domain.registerList
+import ke.co.afyareport.domain.registerCatalog
 import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.ChipTone
@@ -60,7 +60,7 @@ fun HomeScreen(
     onContinueDraft: () -> Unit,
     onAddVisit: () -> Unit,
     onReport: () -> Unit,
-    onBook: () -> Unit,
+    onOpen: (String) -> Unit,
     onBackup: () -> Unit
 ) {
     val context = LocalContext.current
@@ -104,7 +104,7 @@ fun HomeScreen(
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             RegisterHeader(
-                eyebrow = "MOH 222 register",
+                eyebrow = "AfyaReport",
                 title = greeting,
                 stamp = {
                     DateStamp(
@@ -123,7 +123,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 RegisterPage {
-                    Text("Diabetes and Hypertension", style = MaterialTheme.typography.titleLarge)
+                    Text("This month", style = MaterialTheme.typography.titleLarge)
                     Text(
                         if (lastVisit != null) "Last visit $lastVisit" else "No visits entered yet",
                         style = MaterialTheme.typography.bodyMedium,
@@ -192,11 +192,11 @@ fun HomeScreen(
                 }
 
                 SectionHeader("Registers in use")
-                registerList.forEach { r ->
-                    MarginCard(onClick = onBook) {
-                        Text("${r.name} (${r.code})", style = MaterialTheme.typography.titleMedium)
+                registerCatalog.forEach { r ->
+                    MarginCard(onClick = { onOpen(r.openRoute) }) {
+                        Text("${r.name} (${r.moh})", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "${patients.size} patients  •  ${visits.size} visits. Tap to open the register book.",
+                            "${r.purpose}  •  tap to open the register.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

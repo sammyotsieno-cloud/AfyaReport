@@ -16,15 +16,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import ke.co.afyareport.domain.reportToolList
+import ke.co.afyareport.domain.reportCatalog
+import ke.co.afyareport.ui.common.CatalogView
 import ke.co.afyareport.ui.theme.DateStamp
+import ke.co.afyareport.ui.theme.EyebrowStyle
 import ke.co.afyareport.ui.theme.MarginCard
 import ke.co.afyareport.ui.theme.RegisterHeader
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** The reporting tools currently in the app. */
+/** Every reporting tool in the app, from the catalog. */
 @Composable
 fun ReportsScreen(onOpen: (String) -> Unit) {
     val today = remember { LocalDate.now() }
@@ -50,12 +52,17 @@ fun ReportsScreen(onOpen: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
-                    "Reports are worked out from what you have recorded. Pick one to open it.",
+                    "Every report in the app is listed here. They are worked out from what you have recorded.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                reportToolList.forEach { t ->
+                CatalogView(
+                    items = reportCatalog,
+                    purposeOf = { it.purpose },
+                    mohOf = { it.moh }
+                ) { t ->
                     MarginCard(onClick = { onOpen(t.route) }) {
+                        Text(t.moh.uppercase(), style = EyebrowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(t.title, style = MaterialTheme.typography.titleMedium)
                         Text(
                             t.about,
