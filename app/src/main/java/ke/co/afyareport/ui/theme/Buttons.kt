@@ -10,7 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-private val ButtonShape = RoundedCornerShape(14.dp)
+private val ButtonShape = RoundedCornerShape(12.dp)
 private val ButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
 
 /** Drop-in for material3.Button: one height, one shape, everywhere. */
@@ -23,7 +23,7 @@ fun Button(
 ) {
     androidx.compose.material3.Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
+        modifier = modifier.heightIn(min = 52.dp),
         enabled = enabled,
         shape = ButtonShape,
         contentPadding = ButtonPadding,
@@ -42,10 +42,10 @@ fun OutlinedButton(
     val scheme = MaterialTheme.colorScheme
     androidx.compose.material3.OutlinedButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
+        modifier = modifier.heightIn(min = 52.dp),
         enabled = enabled,
         shape = ButtonShape,
-        border = BorderStroke(1.5.dp, if (enabled) scheme.primary else scheme.outline.copy(alpha = 0.4f)),
+        border = BorderStroke(2.dp, if (enabled) scheme.primary else scheme.outline.copy(alpha = 0.4f)),
         contentPadding = ButtonPadding,
         content = content
     )

@@ -13,7 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** Drop-in for material3.TopAppBar: paper background, bold title. */
+/** Drop-in for material3.TopAppBar: paper background, slab title, dashed tear-off line. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopAppBar(
@@ -24,7 +24,7 @@ fun TopAppBar(
 ) {
     androidx.compose.material3.TopAppBar(
         title = { ProvideTextStyle(MaterialTheme.typography.headlineSmall) { title() } },
-        modifier = modifier,
+        modifier = modifier.dashedBottom(MaterialTheme.colorScheme.outline),
         navigationIcon = navigationIcon,
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(
@@ -37,7 +37,7 @@ fun TopAppBar(
     )
 }
 
-/** Drop-in for material3.Card: white sheet with a thin ruled border, no shadow. */
+/** Drop-in for material3.Card: a register page edge with a soft shadow. */
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
@@ -45,7 +45,7 @@ fun Card(
 ) {
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = RegisterShape,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shadowElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -61,7 +61,7 @@ fun Card(
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = RegisterShape,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shadowElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
@@ -55,12 +56,17 @@ import ke.co.afyareport.ui.report.ReportScreen
 import ke.co.afyareport.ui.reports.ReportsScreen
 import ke.co.afyareport.ui.settings.SettingsScreen
 import ke.co.afyareport.ui.theme.AfyaTheme
+import ke.co.afyareport.ui.theme.IndexTab
+import ke.co.afyareport.ui.theme.IndexTabBar
 import ke.co.afyareport.ui.visit.VisitFormScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        )
         val app = application as AfyaReportApp
         setContent {
             AfyaTheme {
@@ -109,36 +115,21 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (selected != null) {
-                Column {
-                    HorizontalDivider(color = scheme.outlineVariant)
-                    NavigationBar(containerColor = scheme.surfaceContainerLowest, tonalElevation = 0.dp) {
-                        tabs.forEach { t ->
-                            NavigationBarItem(
-                                selected = selected == t.route,
-                                onClick = {
-                                    if (selected == t.route) {
-                                        if (route != t.route) nav.popBackStack(t.route, false)
-                                    } else {
-                                        nav.navigate(t.route) {
-                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                },
-                                icon = { Icon(t.icon, contentDescription = null) },
-                                label = { Text(t.label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = scheme.primary,
-                                    selectedTextColor = scheme.primary,
-                                    indicatorColor = scheme.primaryContainer,
-                                    unselectedIconColor = scheme.onSurfaceVariant,
-                                    unselectedTextColor = scheme.onSurfaceVariant
-                                )
-                            )
+                IndexTabBar(
+                    tabs = tabs.map { IndexTab(it.route, it.label, it.icon) },
+                    current = selected,
+                    onSelect = { r ->
+                        if (selected == r) {
+                            if (route != r) nav.popBackStack(r, false)
+                        } else {
+                            nav.navigate(r) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         }
                     }
-                }
+                )
             }
         }
     ) { inner ->

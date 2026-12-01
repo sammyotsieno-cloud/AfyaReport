@@ -8,33 +8,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import ke.co.afyareport.R
 
-private val Sans = FontFamily.SansSerif
-private val Script = FontFamily(Font(R.font.dancing_script_bold, FontWeight.Bold))
-private val Serif = FontFamily(
-    Font(R.font.lora_regular, FontWeight.Normal),
-    Font(R.font.lora_semibold, FontWeight.SemiBold),
-    Font(R.font.lora_bold, FontWeight.Bold)
+private val Slab = FontFamily(
+    Font(R.font.zilla_slab_regular, FontWeight.Normal),
+    Font(R.font.zilla_slab_semibold, FontWeight.SemiBold),
+    Font(R.font.zilla_slab_bold, FontWeight.Bold)
 )
+val Hand = FontFamily(Font(R.font.caveat_semibold, FontWeight.SemiBold))
+val Mono = FontFamily(Font(R.font.plex_mono_medium, FontWeight.Medium))
 
 val AfyaTypography = Typography(
-    displaySmall = TextStyle(fontFamily = Script, fontWeight = FontWeight.Bold, fontSize = 38.sp, lineHeight = 44.sp),
-    headlineMedium = TextStyle(fontFamily = Script, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp),
-    headlineSmall = TextStyle(fontFamily = Script, fontWeight = FontWeight.Bold, fontSize = 27.sp, lineHeight = 33.sp),
-    titleLarge = TextStyle(fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
-    titleMedium = TextStyle(fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 21.sp),
-    bodySmall = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
-    labelSmall = TextStyle(fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.6.sp)
+    displaySmall = TextStyle(fontFamily = Slab, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp),
+    headlineMedium = TextStyle(fontFamily = Slab, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp),
+    headlineSmall = TextStyle(fontFamily = Slab, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp),
+    titleLarge = TextStyle(fontFamily = Slab, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 27.sp),
+    titleMedium = TextStyle(fontFamily = Slab, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 23.sp),
+    titleSmall = TextStyle(fontFamily = Slab, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 21.sp),
+    bodyLarge = TextStyle(fontFamily = Slab, fontWeight = FontWeight.Normal, fontSize = 17.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontFamily = Slab, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = Slab, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = Slab, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = Slab, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.3.sp),
+    labelSmall = TextStyle(fontFamily = Slab, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.sp)
 )
 
-/** Use for counts and numbers in tables so digits line up. */
-val NumeralStyle = TextStyle(
-    fontFamily = Sans,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 16.sp,
-    fontFeatureSettings = "tnum"
-)
+/** Numbers in tables and tallies, so digits line up. */
+val NumeralStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 16.sp, fontFeatureSettings = "tnum")
+
+/** Small printed caps above titles and labels. */
+val EyebrowStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 1.sp)
+
+/** Handwritten values, as if filled in with a pen. */
+val HandStyle = TextStyle(fontFamily = Hand, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 36.sp)
