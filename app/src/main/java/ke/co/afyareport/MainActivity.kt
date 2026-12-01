@@ -45,6 +45,7 @@ import ke.co.afyareport.domain.DraftStore
 import ke.co.afyareport.domain.RegisterPrefs
 import ke.co.afyareport.ui.backup.BackupScreen
 import ke.co.afyareport.ui.book.BookScreen
+import ke.co.afyareport.ui.book.DailyRegisterScreen
 import ke.co.afyareport.ui.collect.CollectScreen
 import ke.co.afyareport.ui.home.HomeScreen
 import ke.co.afyareport.ui.patients.AddPatientScreen
@@ -199,7 +200,7 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
                 ReportsScreen(onOpen = { r -> nav.navigate(r) })
             }
             composable("book") {
-                BookScreen(
+                DailyRegisterScreen(
                     repo = repo,
                     onBack = { nav.popBackStack() },
                     onOpenPatient = { id -> nav.navigate("patient/$id") },
