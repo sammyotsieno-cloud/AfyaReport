@@ -48,6 +48,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import ke.co.afyareport.data.Repo
+import ke.co.afyareport.data.saveChangedVisit
+import ke.co.afyareport.data.saveNewVisit
+import ke.co.afyareport.domain.diagnosisIds
+import ke.co.afyareport.domain.enrolmentDiagnoses
+import ke.co.afyareport.domain.knownDiagnoses
+import ke.co.afyareport.domain.suggestPatientsFor
 import ke.co.afyareport.data.VisitEntity
 import ke.co.afyareport.domain.DraftStore
 import ke.co.afyareport.domain.FormField
@@ -96,6 +102,9 @@ fun VisitFormScreen(
     val required = remember { prefs.required() }
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
+    val afyaCtx = androidx.compose.ui.platform.LocalContext.current
+    val entryFlow = remember { ke.co.afyareport.data.AppDatabase.get(afyaCtx).entryDao().observe("moh270") }
+    val entryRows by entryFlow.collectAsState(initial = emptyList())
 
     var existing by remember { mutableStateOf<VisitEntity?>(null) }
     var visitNoTouched by remember { mutableStateOf(entryId != 0L) }
@@ -111,6 +120,7 @@ fun VisitFormScreen(
     var finished by remember { mutableStateOf(false) }
     var pendingNext by remember { mutableStateOf<Boolean?>(null) }
     var dismissed by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var linkedId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(entryId) {
         if (entryId != 0L) {
@@ -118,6 +128,7 @@ fun VisitFormScreen(
             if (v != null) {
                 existing = v
                 form.load(v, repo.dao.getPatient(v.patientId))
+                linkedId = v.patientId
                 if (form.complications.isNotEmpty()) showComp = true
             }
         } else {
@@ -146,7 +157,9 @@ fun VisitFormScreen(
     }
 
     val key = patientKey(form.patientNo)
-    val matched = patients.firstOrNull { it.patientKey == key && key.isNotEmpty() }
+    val byNumber = patients.firstOrNull { it.patientKey == key && key.isNotEmpty() }
+    val linked = patients.firstOrNull { it.id == linkedId }?.takeIf { key.isEmpty() || it.patientKey == key }
+    val matched = byNumber ?: linked
     val others = visits.filter { v ->
         matched != null && v.patientId == matched.id && v.id != (existing?.id ?: -1L)
     }
@@ -157,19 +170,21 @@ fun VisitFormScreen(
     }
 
     val facts = remember(patients, visits) { buildFacts(patients, visits) }
+    val knownDx = remember(visits, entryRows) { knownDiagnoses(visits, enrolmentDiagnoses(entryRows)) }
     val typedAge = form.age.trim().toIntOrNull()
+    val typedDx = diagnosisIds(runCatching { form.toEntity(null).diagnosis }.getOrDefault(""))
     val matchedFacts = matched?.let { m -> facts.firstOrNull { it.patient.id == m.id } }
     val conflicts = if (matchedFacts != null && existing == null) {
         evaluateMatch(matchedFacts, form.patientNo, form.name, typedAge, form.sex, form.date).conflicts
     } else emptyList()
-    val suggestions = remember(facts, form.patientNo, form.name, typedAge, form.sex, form.date, existing?.id) {
+    val suggestions = remember(facts, knownDx, typedDx, form.patientNo, form.name, typedAge, form.sex, form.date, existing?.id) {
         if (existing != null) emptyList()
-        else suggestPatients(facts, form.patientNo, form.name, typedAge, form.sex, form.date)
+        else suggestPatientsFor(facts, form.patientNo, form.name, typedAge, form.sex, typedDx, knownDx, form.date)
     }.filter { it.facts.patient.id !in dismissed }
         .let { if (matched != null && conflicts.isEmpty()) emptyList() else it }
 
-    LaunchedEffect(key, monthCount, form.date) {
-        if (!visitNoTouched && key.isNotEmpty() && !finished) form.visitNo = (monthCount + 1).toString()
+    LaunchedEffect(key, monthCount, form.date, matched?.id) {
+        if (!visitNoTouched && (key.isNotEmpty() || matched != null) && !finished) form.visitNo = (monthCount + 1).toString()
     }
 
     LaunchedEffect(matched?.id, visits.size) {
@@ -188,6 +203,7 @@ fun VisitFormScreen(
     fun applySuggestion(s: Suggestion) {
         val p = s.facts.patient
         form.patientNo = p.patientNo
+        linkedId = p.id
         form.applyProfile(recurringProfile(p, visits.filter { it.patientId == p.id }, form.date))
         prefilledFor = p.id
         visitNoTouched = false
@@ -196,7 +212,7 @@ fun VisitFormScreen(
 
     fun save(addNext: Boolean, force: Boolean = false) {
         if (saving || finished) return
-        val found = form.validate(required)
+        val found = form.validate(required).filterKeys { it != FormField.PATIENT_NO || FormField.PATIENT_NO in required }
         errors = found
         if (found.isNotEmpty()) {
             scope.launch { scroll.animateScrollTo(0) }
@@ -210,15 +226,15 @@ fun VisitFormScreen(
         scope.launch {
             val base = existing
             val entity = form.toEntity(base)
-            val label = form.patientNo.trim()
+            val label = form.patientNo.trim().ifBlank { form.name.ifBlank { "patient" } }
             val wasEnrolled = matched != null
             finished = true
             drafts.clear()
             try {
                 if (base == null) {
-                    repo.addVisit(form.patientNo, form.name, entity)
+                    repo.saveNewVisit(form.patientNo, form.name, matched?.id, form.sex, typedAge, entity)
                 } else {
-                    repo.changeVisit(form.patientNo, form.name, entity)
+                    repo.saveChangedVisit(form.patientNo, form.name, base.patientId, entity)
                 }
                 prefs.setLastDate(form.date.toEpochDay())
             } catch (e: Exception) {
@@ -298,7 +314,7 @@ fun VisitFormScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "Same patient as ${top.facts.patient.patientNo}" +
+                                "Same patient as ${top.facts.patient.patientNo.ifBlank { "the unnumbered patient" }}" +
                                     (if (top.facts.patient.name.isNotBlank()) " (${top.facts.patient.name})" else "") + "?",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,

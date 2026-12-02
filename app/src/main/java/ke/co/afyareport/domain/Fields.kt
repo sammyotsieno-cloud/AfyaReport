@@ -18,7 +18,7 @@ data class FieldSpec(
 object Fields270 {
     val all = listOf(
         FieldSpec("date", "Date", FieldKind.DATE),
-        FieldSpec("patientNo", "Patient no.", FieldKind.TEXT, locked = true, defaultRequired = true),
+        FieldSpec("patientNo", "Patient no.", FieldKind.TEXT),
         FieldSpec("name", "Name", FieldKind.TEXT),
         FieldSpec("dob", "D.O.B", FieldKind.DATE),
         FieldSpec("age", "Age (years), if the D.O.B is not known", FieldKind.NUMBER, hint = "Not printed in the book. It helps recognise a returning patient."),

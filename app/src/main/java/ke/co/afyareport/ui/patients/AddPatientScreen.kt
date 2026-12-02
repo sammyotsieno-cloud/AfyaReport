@@ -29,12 +29,15 @@ import androidx.compose.ui.unit.dp
 import ke.co.afyareport.data.AppDatabase
 import ke.co.afyareport.data.RegisterEntryEntity
 import ke.co.afyareport.data.Repo
+import ke.co.afyareport.data.createUnnumbered
 import ke.co.afyareport.data.valuesToJson
 import ke.co.afyareport.domain.FieldPrefs
 import ke.co.afyareport.domain.buildFacts
+import ke.co.afyareport.domain.enrolmentDiagnoses
+import ke.co.afyareport.domain.knownDiagnoses
 import ke.co.afyareport.domain.patientKey
 import ke.co.afyareport.domain.registerCatalog
-import ke.co.afyareport.domain.suggestPatients
+import ke.co.afyareport.domain.suggestPatientsFor
 import ke.co.afyareport.ui.common.FieldForm
 import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.common.SuggestionPanel
@@ -55,6 +58,8 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val required = remember { FieldPrefs(context).required(register.id, register.fields) }
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
+    val entryFlow = remember { AppDatabase.get(context).entryDao().observe(register.id) }
+    val entryRows by entryFlow.collectAsState(initial = emptyList())
     val today = remember { LocalDate.now() }
     val values = remember { mutableStateMapOf("date" to today.toEpochDay().toString()) }
     var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -68,11 +73,13 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val typedAge = values["age"]?.trim()?.toIntOrNull()
     val dobDay = values["dob"]?.toLongOrNull()
     val ageNum = typedAge ?: dobDay?.let { Period.between(LocalDate.ofEpochDay(it), today).years }
+    val typedDx = values["diagnosis"].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
     val facts = remember(patients, visits) { buildFacts(patients, visits) }
+    val knownDx = remember(visits, entryRows) { knownDiagnoses(visits, enrolmentDiagnoses(entryRows)) }
     val key = patientKey(no)
     val exists = patients.firstOrNull { it.patientKey == key && key.isNotEmpty() }
-    val suggestions = remember(facts, no, name, ageNum, sex) {
-        suggestPatients(facts, no, name, ageNum, sex, today)
+    val suggestions = remember(facts, knownDx, no, name, ageNum, sex, typedDx) {
+        suggestPatientsFor(facts, no, name, ageNum, sex, typedDx, knownDx, today)
     }.filter { it.facts.patient.id !in dismissed }
 
     fun filled(id: String): Boolean = when (id) {
@@ -85,7 +92,7 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             OutlinedTextField(
                 value = no,
                 onValueChange = { values["patientNo"] = it; error = null },
-                label = { Text("Patient no. *") },
+                label = { Text("Patient no." + if ("patientNo" in required) " *" else "") },
                 isError = errors.containsKey("patientNo"),
                 supportingText = { errors["patientNo"]?.let { Text(it) } },
                 singleLine = true,
@@ -118,7 +125,8 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                "MOH 270, column by column. Serial Number is worked out for you. " +
+                "MOH 270, column by column. Serial Number is worked out for you. The patient number is optional: " +
+                    "without one, the patient is recognised by name, age, sex and diagnosis. " +
                     "Fields marked * are compulsory, and you can change that from the register's card.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -147,15 +155,17 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                     val missing = register.fields.filter { it.id in required && !filled(it.id) }
                     errors = missing.associate { it.id to "Fill this in." }
                     when {
-                        key.isEmpty() -> error = "Enter the patient number."
                         exists != null -> error = "That number is already enrolled."
+                        key.isEmpty() && name.isBlank() ->
+                            error = "Enter the patient number or the name, so the patient can be recognised later."
                         values["age"].orEmpty().isNotBlank() && typedAge?.let { it in 0..120 } != true ->
                             error = "Age must be between 0 and 120."
                         missing.isNotEmpty() -> error = "Fill in the compulsory fields marked *."
                         else -> {
                             saving = true
                             scope.launch {
-                                val (p, _) = repo.registerPatient(no, name, sex, ageNum)
+                                val p = if (key.isNotEmpty()) repo.registerPatient(no, name, sex, ageNum).first
+                                else repo.createUnnumbered(name, sex, ageNum)
                                 AppDatabase.get(context).entryDao().put(
                                     RegisterEntryEntity(register.id, p.id, valuesToJson(values.toMap()))
                                 )

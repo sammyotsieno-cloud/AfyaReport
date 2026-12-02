@@ -9,7 +9,7 @@ enum class FormField(
     val defaultRequired: Boolean = false
 ) {
     DATE("Visit date", true, true),
-    PATIENT_NO("Patient number", true, true),
+    PATIENT_NO("Patient number"),
     AGE("Age", false, true),
     SEX("Sex", false, true),
     VISIT_NO("Visit for the month"),
