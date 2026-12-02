@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import ke.co.afyareport.data.Repo
+import ke.co.afyareport.data.giveNumber
 import ke.co.afyareport.data.VisitEntity
 import ke.co.afyareport.domain.asDate
 import ke.co.afyareport.domain.dayFormat
@@ -58,13 +59,16 @@ fun PatientDetailScreen(
     repo: Repo,
     onBack: () -> Unit,
     onOpenVisit: (Long) -> Unit,
-    onAddVisit: (String) -> Unit
+    onAddVisit: (String) -> Unit,
+    onEditEnrolment: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
     val patient = patients.firstOrNull { it.id == patientId }
     var nameDraft by remember { mutableStateOf("") }
+    var noDraft by remember { mutableStateOf("") }
+    var noError by remember { mutableStateOf<String?>(null) }
     var editName by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -81,21 +85,39 @@ fun PatientDetailScreen(
     if (editName && patient != null) {
         AlertDialog(
             onDismissRequest = { editName = false },
-            title = { Text("Patient name") },
+            title = { Text("Edit patient") },
             text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    label = { Text("Name (optional)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        label = { Text("Name (optional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = noDraft,
+                        onValueChange = { noDraft = it; noError = null },
+                        label = { Text("Patient number (optional)") },
+                        isError = noError != null,
+                        supportingText = { noError?.let { Text(it) } },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        repo.dao.updatePatient(patient.copy(name = properName(nameDraft)))
+                        val newNo = noDraft.trim()
+                        if (newNo.isNotEmpty() && newNo != patient.patientNo && !repo.giveNumber(patient.id, newNo)) {
+                            noError = "That number belongs to another patient."
+                            return@launch
+                        }
+                        val fresh = repo.dao.getPatient(patient.id) ?: patient
+                        repo.dao.updatePatient(fresh.copy(name = properName(nameDraft)))
                         editName = false
                     }
                 }) { Text("Save") }
@@ -127,7 +149,8 @@ fun PatientDetailScreen(
         topBar = {
             AfyaTopBar(title = "Patient summary", onBack = onBack, actions = {
                 if (patient != null) {
-                    IconButton(onClick = { nameDraft = patient.name; editName = true }) {
+                    TextButton(onClick = onEditEnrolment) { Text("Enrolment") }
+                    IconButton(onClick = { nameDraft = patient.name; noDraft = patient.patientNo; noError = null; editName = true }) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit name")
                     }
                 }

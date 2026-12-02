@@ -91,6 +91,7 @@ private fun toggle(list: MutableList<String>, code: String) {
 fun VisitFormScreen(
     entryId: Long,
     startPatientNo: String,
+    startPatientId: Long = -1L,
     repo: Repo,
     prefs: RegisterPrefs,
     drafts: DraftStore,
@@ -141,6 +142,7 @@ fun VisitFormScreen(
                 if (form.complications.isNotEmpty()) showComp = true
             }
             if (startPatientNo.isNotBlank() && form.patientNo.isBlank()) form.patientNo = startPatientNo
+            if (startPatientId > 0 && form.patientNo.isBlank()) linkedId = startPatientId
             ready = true
         }
     }

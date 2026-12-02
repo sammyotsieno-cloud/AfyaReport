@@ -51,6 +51,7 @@ import ke.co.afyareport.ui.book.DailyRegisterScreen
 import ke.co.afyareport.ui.collect.CollectScreen
 import ke.co.afyareport.ui.home.HomeScreen
 import ke.co.afyareport.ui.patients.AddPatientScreen
+import ke.co.afyareport.ui.patients.EditEnrolmentScreen
 import ke.co.afyareport.ui.patients.PatientDetailScreen
 import ke.co.afyareport.ui.patients.PatientsScreen
 import ke.co.afyareport.ui.patients.PermanentRegisterScreen
@@ -110,8 +111,8 @@ private val roots = setOf("home", "collect", "reports")
 
 private fun isRootSwitch(a: String?, b: String?) = a in roots && b in roots
 
-private fun visitRoute(entryId: Long, patientNo: String = "") =
-    "visit/$entryId?patientNo=${Uri.encode(patientNo)}"
+private fun visitRoute(entryId: Long, patientNo: String = "", patientId: Long = -1L) =
+    "visit/$entryId?patientNo=${Uri.encode(patientNo)}&patientId=$patientId"
 
 @Composable
 private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
@@ -210,15 +211,17 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
                 )
             }
             composable(
-                route = "visit/{entryId}?patientNo={patientNo}",
+                route = "visit/{entryId}?patientNo={patientNo}&patientId={patientId}",
                 arguments = listOf(
                     navArgument("entryId") { type = NavType.LongType },
-                    navArgument("patientNo") { type = NavType.StringType; defaultValue = "" }
+                    navArgument("patientNo") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("patientId") { type = NavType.LongType; defaultValue = -1L }
                 )
             ) { be ->
                 VisitFormScreen(
                     entryId = be.arguments?.getLong("entryId") ?: 0L,
                     startPatientNo = be.arguments?.getString("patientNo") ?: "",
+                    startPatientId = be.arguments?.getLong("patientId") ?: -1L,
                     repo = repo,
                     prefs = prefs,
                     drafts = drafts,
@@ -242,7 +245,8 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
                     repo = repo,
                     onBack = { nav.popBackStack() },
                     onOpenVisit = { id -> nav.navigate("visitsummary/$id") },
-                    onAddVisit = { no -> nav.navigate(visitRoute(0L, no)) }
+                    onAddVisit = { no -> nav.navigate(visitRoute(0L, no, be.arguments?.getLong("patientId") ?: -1L)) },
+                    onEditEnrolment = { nav.navigate("enrolment/${be.arguments?.getLong("patientId") ?: 0L}") }
                 )
             }
             composable(
@@ -254,6 +258,16 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
                     repo = repo,
                     onBack = { nav.popBackStack() },
                     onEdit = { id -> nav.navigate(visitRoute(id)) }
+                )
+            }
+            composable(
+                route = "enrolment/{patientId}",
+                arguments = listOf(navArgument("patientId") { type = NavType.LongType })
+            ) { be ->
+                EditEnrolmentScreen(
+                    patientId = be.arguments?.getLong("patientId") ?: 0L,
+                    repo = repo,
+                    onBack = { nav.popBackStack() }
                 )
             }
             composable("addpatient") {
