@@ -50,7 +50,7 @@ internal fun VisitRow(v: VisitEntity, patient: PatientEntity?, onClick: () -> Un
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(patient?.patientNo ?: "?", style = MaterialTheme.typography.titleSmall)
+                Text(patient?.patientNo?.ifBlank { "No number" } ?: "?", style = MaterialTheme.typography.titleSmall)
                 if (v.condition.isNotBlank()) {
                     StatusChip(Keys.condition.labelOf(v.condition), ChipTone.Neutral)
                 }

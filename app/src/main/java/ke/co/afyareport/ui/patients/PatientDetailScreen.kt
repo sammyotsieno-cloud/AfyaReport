@@ -130,7 +130,7 @@ fun PatientDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this patient?") },
-            text = { Text("${patient.patientNo} and all ${mine.size} of their visits will be removed from the register and every report.") },
+            text = { Text("${patient.patientNo.ifBlank { "This patient" }} and all ${mine.size} of their visits will be removed from the register and every report.") },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -151,7 +151,7 @@ fun PatientDetailScreen(
                 if (patient != null) {
                     TextButton(onClick = onEditEnrolment) { Text("Enrolment") }
                     IconButton(onClick = { nameDraft = patient.name; noDraft = patient.patientNo; noError = null; editName = true }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit name")
+                        Icon(Icons.Default.Edit, contentDescription = "Edit patient")
                     }
                 }
             })
@@ -171,26 +171,26 @@ fun PatientDetailScreen(
                         Text(
                             "Patient number",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.78f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(patient.patientNo, style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                        Text(patient.patientNo.ifBlank { "No number yet" }, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             if (patient.name.isNotBlank()) patient.name else "No name recorded",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color.White.copy(alpha = 0.9f)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "Enrolled " + (enrolled?.format(dayFormat) ?: "—") + "  •  ${mine.size} visit(s)",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.85f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (last != null && last != enrolled) {
                             Text(
                                 "Last visit ${last.format(dayFormat)}",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

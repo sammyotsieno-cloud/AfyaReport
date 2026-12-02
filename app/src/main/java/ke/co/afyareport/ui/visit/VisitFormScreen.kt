@@ -468,7 +468,7 @@ fun VisitFormScreen(
                 )
             }
 
-            SectionHeader("Patient")
+            SectionHeader("Patient (D, E, F)")
             NumberField("Age (years)" + star(FormField.AGE), form.age, { form.age = it }, errors[FormField.AGE], decimal = false)
             SingleChoice("Sex" + star(FormField.SEX), Keys.sex, form.sex, { form.sex = it }, errors[FormField.SEX])
             if (existing == null) {
@@ -483,7 +483,7 @@ fun VisitFormScreen(
                 { form.visitNo = it; visitNoTouched = true }, errors[FormField.VISIT_NO], decimal = false
             )
 
-            SectionHeader("Measurements")
+            SectionHeader("Measurements (G to K)")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 NumberField("Weight (kg)" + star(FormField.WEIGHT), form.weight, { form.weight = it }, errors[FormField.WEIGHT], modifier = Modifier.weight(1f))
                 NumberField("Height (cm)" + star(FormField.HEIGHT), form.height, { form.height = it }, errors[FormField.HEIGHT], modifier = Modifier.weight(1f))
@@ -507,7 +507,7 @@ fun VisitFormScreen(
                 }
             }
 
-            SectionHeader("Condition")
+            SectionHeader("Condition (L, M, N)")
             SingleChoice(
                 "Hypertension, diabetes or both" + star(FormField.CONDITION), Keys.condition, form.condition,
                 { c ->
@@ -520,12 +520,8 @@ fun VisitFormScreen(
                 "Newly diagnosed or previously known" + star(FormField.STATUS), Keys.status, form.status,
                 { form.status = it }, errors[FormField.STATUS], showCode = true
             )
-            SingleChoice(
-                "Diagnosis" + star(FormField.DIAGNOSIS), Keys.diagnosisFor(form.condition), form.diagnosis,
-                { form.diagnosis = it }, errors[FormField.DIAGNOSIS], showCode = true
-            )
 
-            SectionHeader("Tests")
+            SectionHeader("Tests and diagnosis (O, P, Q)")
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     NumberField("RBS (mmol/L)" + star(FormField.BLOOD_SUGAR), form.rbs, { form.rbs = it }, errors[FormField.BLOOD_SUGAR]?.let { " " }, modifier = Modifier.weight(1f))
@@ -536,12 +532,13 @@ fun VisitFormScreen(
                 }
             }
             NumberField("HbA1c (%)" + star(FormField.HBA1C), form.hba1c, { form.hba1c = it }, errors[FormField.HBA1C])
-
-            SectionHeader("Treatment and complications")
-            MultiChoice(
-                "Treatment" + star(FormField.TREATMENT), Keys.treatment, form.treatment,
-                { toggle(form.treatment, it) }, errors[FormField.TREATMENT], showCode = true
+            SingleChoice(
+                "Diagnosis" + star(FormField.DIAGNOSIS), Keys.diagnosisFor(form.condition), form.diagnosis,
+                { form.diagnosis = it }, errors[FormField.DIAGNOSIS], showCode = true
             )
+
+
+            SectionHeader("Complications and treatment (R, S)")
             OutlinedButton(onClick = { showComp = !showComp }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (showComp) "Hide complications" else "Complications (${form.complications.size} ticked)")
             }
@@ -569,8 +566,13 @@ fun VisitFormScreen(
                 }
             }
 
+            MultiChoice(
+                "Treatment" + star(FormField.TREATMENT), Keys.treatment, form.treatment,
+                { toggle(form.treatment, it) }, errors[FormField.TREATMENT], showCode = true
+            )
+
             if (form.hasDiabetes) {
-                SectionHeader("Diabetic foot")
+                SectionHeader("Diabetic foot (T to W)")
                 SingleChoice(
                     "Screened for diabetic foot" + star(FormField.FOOT_SCREENING), Keys.yesNo, form.footScreened,
                     { form.footScreened = it }, errors[FormField.FOOT_SCREENING]
@@ -590,7 +592,7 @@ fun VisitFormScreen(
                 }
             }
 
-            SectionHeader("TB and insurance")
+            SectionHeader("TB, NHIF and remarks (X to AA)")
             SingleChoice(
                 "Screened for TB" + star(FormField.TB_SCREENING), Keys.yesNo, form.tbScreened,
                 { form.tbScreened = it }, errors[FormField.TB_SCREENING]
