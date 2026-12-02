@@ -34,9 +34,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-data class GridColumn(val title: String, val width: Dp, val align: TextAlign = TextAlign.Start)
+data class GridColumn(val title: String, val width: Dp, val align: TextAlign = TextAlign.Start, val letter: String = "")
 
-private val HeaderHeight = 58.dp
+private val HeaderHeight = 92.dp
 private val RowHeight = 44.dp
 
 /**
@@ -74,9 +74,9 @@ fun RegisterGrid(
                     }
             ) { i, c ->
                 GridCell(
-                    c.width, c.title,
+                    c.width, if (c.letter.isBlank()) c.title else c.letter + "\n" + c.title,
                     MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 13.sp),
-                    s.onSurface, TextAlign.Center, s.outline, i == pinned - 1, 3
+                    s.onSurface, TextAlign.Center, s.outline, i == pinned - 1, 7
                 )
             }
             if (rows.isEmpty()) {

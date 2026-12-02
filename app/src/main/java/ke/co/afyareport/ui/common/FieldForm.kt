@@ -39,6 +39,7 @@ fun FieldForm(
     required: Set<String>,
     errors: Map<String, String>,
     skip: Set<String> = emptySet(),
+    custom: Map<String, @Composable () -> Unit> = emptyMap(),
     onChange: () -> Unit = {}
 ) {
     var picking by remember { mutableStateOf<String?>(null) }
@@ -53,6 +54,7 @@ fun FieldForm(
         fields.filter { it.id !in skip }.groupBy { it.group }.forEach { (group, list) ->
             if (group.isNotBlank()) SectionHeader(group)
             list.forEach { f ->
+                custom[f.id]?.let { it(); return@forEach }
                 val label = f.label + if (f.id in required) " *" else ""
                 val error = errors[f.id]
                 val hint: (@Composable () -> Unit)? =

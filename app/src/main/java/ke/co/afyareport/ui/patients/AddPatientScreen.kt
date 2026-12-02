@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.Period
 
-/** Enrols a patient in the permanent register (MOH 270) with every column of the book. */
+/** Enrols a patient in the permanent register (MOH 270), column by column as the book prints them. */
 @Composable
 fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val context = LocalContext.current
@@ -80,30 +80,12 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
         else -> !values[id].isNullOrBlank()
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = { AfyaTopBar(title = "Enrol a patient", onBack = onBack) }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(
-                "Enrol a patient as the permanent register (MOH 270) records them. Fill what you have. " +
-                    "Fields marked * are compulsory, and you can change that from the register's card.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            error?.let { Notice(it, warning = true) }
-
+    val numberField: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = no,
                 onValueChange = { values["patientNo"] = it; error = null },
-                label = { Text("Patient number *") },
+                label = { Text("Patient no. *") },
                 isError = errors.containsKey("patientNo"),
                 supportingText = { errors["patientNo"]?.let { Text(it) } },
                 singleLine = true,
@@ -120,13 +102,35 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                     Text("Open that patient")
                 }
             }
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = { AfyaTopBar(title = "Enrol a patient", onBack = onBack) }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                "MOH 270, column by column. Serial Number is worked out for you. " +
+                    "Fields marked * are compulsory, and you can change that from the register's card.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            error?.let { Notice(it, warning = true) }
 
             FieldForm(
                 fields = register.fields,
                 values = values,
                 required = required,
                 errors = errors,
-                skip = setOf("patientNo"),
+                custom = mapOf("patientNo" to numberField),
                 onChange = { error = null }
             )
 
