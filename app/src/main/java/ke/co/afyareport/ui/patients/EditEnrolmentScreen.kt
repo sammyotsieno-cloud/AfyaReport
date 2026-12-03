@@ -38,6 +38,7 @@ import ke.co.afyareport.ui.common.FieldForm
 import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.theme.AfyaTopBar
 import ke.co.afyareport.ui.voice.VoiceBar
+import ke.co.afyareport.ui.voice.asVoiceFields
 import ke.co.afyareport.ui.voice.rememberVoiceController
 import ke.co.afyareport.ui.theme.Button
 import kotlinx.coroutines.flow.first
@@ -54,7 +55,7 @@ fun EditEnrolmentScreen(patientId: Long, repo: Repo, onBack: () -> Unit) {
     val required = remember { FieldPrefs(context).required(register.id, register.fields) }
     val values = remember { mutableStateMapOf<String, String>() }
     val voiceFields = remember { register.fields.filter { it.id != "patientNo" } }
-    val voice = rememberVoiceController(voiceFields, values)
+    val voice = rememberVoiceController(remember { voiceFields.asVoiceFields(values) })
     var patient by remember { mutableStateOf<PatientEntity?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }

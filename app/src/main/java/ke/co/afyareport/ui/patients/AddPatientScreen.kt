@@ -43,6 +43,7 @@ import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.common.SuggestionPanel
 import ke.co.afyareport.ui.theme.AfyaTopBar
 import ke.co.afyareport.ui.voice.VoiceBar
+import ke.co.afyareport.ui.voice.asVoiceFields
 import ke.co.afyareport.ui.voice.rememberVoiceController
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.OutlinedButton
@@ -64,7 +65,7 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val entryRows by entryFlow.collectAsState(initial = emptyList())
     val today = remember { LocalDate.now() }
     val values = remember { mutableStateMapOf("date" to today.toEpochDay().toString()) }
-    val voice = rememberVoiceController(register.fields, values)
+    val voice = rememberVoiceController(remember { register.fields.asVoiceFields(values) })
     var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }

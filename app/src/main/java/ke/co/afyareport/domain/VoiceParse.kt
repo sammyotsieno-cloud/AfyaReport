@@ -213,11 +213,11 @@ object VoiceParse {
         else -> null
     }
 
-    fun choices(t: List<String>, options: List<Choice>): List<String> {
+    fun choices(t: List<String>, options: List<Choice>, extra: Map<String, List<String>> = emptyMap()): List<String> {
         val padded = " " + t.joinToString(" ") + " "
         return options.filter { c ->
             val label = c.label.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
-            (synonyms[c.code].orEmpty() + label).any { p -> padded.contains(" $p ") }
+            (synonyms[c.code].orEmpty() + extra[c.code].orEmpty() + label).any { p -> padded.contains(" $p ") }
         }.map { it.code }
     }
 
@@ -232,16 +232,16 @@ object VoiceParse {
             FieldKind.PHONE -> digits(t)
             FieldKind.DATE -> date(t, today)?.toEpochDay()?.toString()
             FieldKind.YESNO -> yesNo(t)
-            FieldKind.CHOICE -> choices(t, f.choices).firstOrNull()
+            FieldKind.CHOICE -> choices(t, f.choices, f.voiceWords).firstOrNull()
             FieldKind.MULTI ->
-                if (t.any { it == "none" || it == "nil" }) "" else choices(t, f.choices).joinToString(",").takeIf { it.isNotEmpty() }
+                if (t.any { it == "none" || it == "nil" }) "" else choices(t, f.choices, f.voiceWords).joinToString(",").takeIf { it.isNotEmpty() }
             FieldKind.TEXT -> if (f.id == "name") capitalised(t) else t.joinToString(" ").replaceFirstChar { it.uppercase() }
             FieldKind.LONG_TEXT -> t.joinToString(" ").replaceFirstChar { it.uppercase() }
         }
     }
 
-    private fun choiceWords(options: List<Choice>): List<String> =
-        options.flatMap { c -> (synonyms[c.code].orEmpty() + c.label).flatMap { tokens(it) } }.distinct()
+    private fun choiceWords(options: List<Choice>, extra: Map<String, List<String>>): List<String> =
+        options.flatMap { c -> (synonyms[c.code].orEmpty() + extra[c.code].orEmpty() + c.label).flatMap { tokens(it) } }.distinct()
 
     /** The words a field may hear. Null means open vocabulary (names, places, remarks). */
     fun vocabulary(f: FieldSpec): List<String>? {
@@ -252,7 +252,7 @@ object VoiceParse {
             f.kind == FieldKind.PHONE -> digitWords.keys + listOf("double", "triple", "plus")
             f.kind == FieldKind.DATE -> numberVocab + ordinals.keys + months + listOf("today", "yesterday", "tomorrow", "of", "the")
             f.kind == FieldKind.YESNO -> listOf("yes", "yeah", "yep", "yup", "no", "nope", "nil", "none", "negative", "positive")
-            f.kind == FieldKind.CHOICE || f.kind == FieldKind.MULTI -> choiceWords(f.choices) + listOf("and", "none", "nil", "no")
+            f.kind == FieldKind.CHOICE || f.kind == FieldKind.MULTI -> choiceWords(f.choices, f.voiceWords) + listOf("and", "none", "nil", "no")
             else -> return null
         }
         return (base + commandWords).distinct()

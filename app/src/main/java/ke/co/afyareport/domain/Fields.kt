@@ -11,7 +11,9 @@ data class FieldSpec(
     val hint: String = "",
     val choices: List<Choice> = emptyList(),
     val locked: Boolean = false,
-    val defaultRequired: Boolean = false
+    val defaultRequired: Boolean = false,
+    /** Extra spoken names for options, by option code. Used by voice entry. */
+    val voiceWords: Map<String, List<String>> = emptyMap()
 )
 
 /** The MOH 270 permanent register, newer edition, columns B to Q in printed order. Column A (Serial Number) is automatic. */

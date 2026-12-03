@@ -5,6 +5,8 @@ package ke.co.afyareport.ui.voice
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -47,11 +51,33 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-/** Walks through a register's fields one at a time, filling each from speech. Every field stays editable by hand. */
+/**
+ * One thing that can be dictated: what kind of value it is, how to read it and how to write it.
+ * Any form in the app can offer voice entry by handing over a list of these.
+ */
+class VoiceField(val spec: FieldSpec, val get: () -> String, val set: (String) -> Unit)
+
+private fun setOrRemove(values: SnapshotStateMap<String, String>, id: String, v: String) {
+    if (v.isEmpty()) values.remove(id) else values[id] = v
+}
+
+/** Adapter for forms built from a register's field list (they keep their values in a map). */
+fun List<FieldSpec>.asVoiceFields(values: SnapshotStateMap<String, String>): List<VoiceField> =
+    map { f -> VoiceField(f, { values[f.id].orEmpty() }, { v -> setOrRemove(values, f.id, v) }) }
+
+class VoicePrefs(context: Context) {
+    private val sp = context.getSharedPreferences("afyareport_voice", Context.MODE_PRIVATE)
+    fun settleMs(): Int = sp.getInt("settle_ms", 2000)
+    fun setSettleMs(v: Int) {
+        sp.edit().putInt("settle_ms", v).apply()
+    }
+}
+
+/** Walks through a list of fields one at a time and fills each from speech. Every field stays editable by hand. */
 class VoiceController(
     private val appContext: Context,
-    private val fields: List<FieldSpec>,
-    private val values: SnapshotStateMap<String, String>
+    private val fields: List<VoiceField>,
+    private val prefs: VoicePrefs
 ) {
     var active by mutableStateOf(false)
         private set
@@ -65,15 +91,29 @@ class VoiceController(
         private set
     var notice by mutableStateOf("")
         private set
+    var settleMs by mutableIntStateOf(prefs.settleMs())
+        private set
 
-    private val history = ArrayDeque<Pair<String, String?>>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val commit = Runnable { commitNow() }
+    private var pending = ""
+    private val history = ArrayDeque<Pair<Int, String>>()
+    private val pauseSteps = listOf(1000 to "Short", 2000 to "Normal", 3500 to "Long", 0 to "Manual")
 
-    val current: FieldSpec? get() = fields.getOrNull(index)
+    val current: VoiceField? get() = fields.getOrNull(index)
     val total: Int get() = fields.size
+    val pauseLabel: String get() = pauseSteps.firstOrNull { it.first == settleMs }?.second ?: "Normal"
+
+    fun cyclePause() {
+        val i = pauseSteps.indexOfFirst { it.first == settleMs }
+        settleMs = pauseSteps[(i + 1) % pauseSteps.size].first
+        prefs.setSettleMs(settleMs)
+        notice = if (settleMs == 0) "Manual: say next, or tap Next, to move on." else "Waits ${settleMs / 1000.0} s after you stop."
+    }
 
     fun start(scope: CoroutineScope) {
         if (active || loading) return
-        val firstEmpty = fields.indexOfFirst { values[it.id].isNullOrBlank() }
+        val firstEmpty = fields.indexOfFirst { it.get().isBlank() }
         index = if (firstEmpty < 0) 0 else firstEmpty
         notice = ""
         if (VoiceEngine.isReady()) {
@@ -108,23 +148,29 @@ class VoiceController(
                 else -> "say it"
             }
         }
-        return "$how, or say skip"
+        return "$how, then pause. Say skip to leave it."
     }
 
     private fun listen() {
+        handler.removeCallbacks(commit)
+        pending = ""
+        heard = ""
         val f = current
         if (f == null) {
             finish()
             return
         }
-        heard = ""
-        message = prompt(f)
-        VoiceEngine.listen(VoiceParse.vocabulary(f), object : VoiceEngine.Listener {
+        message = prompt(f.spec)
+        VoiceEngine.listen(VoiceParse.vocabulary(f.spec), object : VoiceEngine.Listener {
             override fun onPartial(text: String) {
-                heard = text.replace("[unk]", "").trim()
+                val p = text.replace("[unk]", "").trim()
+                if (p.isNotEmpty()) {
+                    handler.removeCallbacks(commit)
+                    heard = (pending + " " + p).trim()
+                }
             }
             override fun onFinal(text: String) {
-                handle(text)
+                received(text)
             }
             override fun onFailure(message: String) {
                 this@VoiceController.message = message
@@ -133,40 +179,68 @@ class VoiceController(
         })
     }
 
-    private fun handle(text: String) {
+    /** Called each time the engine decides you have finished a phrase. Nothing is committed until you stay quiet long enough. */
+    private fun received(text: String) {
         val t = VoiceParse.tokens(text)
-        if (t.isEmpty()) {
-            listen()
-            return
-        }
-        heard = t.joinToString(" ")
+        if (t.isEmpty()) return
         when (VoiceParse.command(t)) {
-            "next", "skip" -> { advance(); return }
-            "back" -> { back(); return }
-            "clear" -> { current?.let { set(it, "") }; notice = "Cleared."; listen(); return }
-            "repeat" -> { listen(); return }
-            "stop" -> { stop(); return }
-            "undo" -> { undo(); return }
+            null -> {
+                pending = (pending + " " + t.joinToString(" ")).trim()
+                heard = pending
+                if (settleMs > 0) {
+                    notice = ""
+                    handler.removeCallbacks(commit)
+                    handler.postDelayed(commit, settleMs.toLong())
+                } else {
+                    notice = "Say next, or tap Next, when it looks right."
+                }
+            }
+            "next" -> commitNow()
+            "skip" -> skip()
+            "back" -> back()
+            "clear" -> { current?.let { put(it, "") }; notice = "Cleared."; listen() }
+            "repeat" -> listen()
+            "stop" -> stop()
+            "undo" -> undo()
+            else -> {}
+        }
+    }
+
+    /** Applies what has been heard and moves on. With nothing heard it simply moves on. */
+    fun commitNow() {
+        handler.removeCallbacks(commit)
+        val text = pending
+        pending = ""
+        if (text.isBlank()) {
+            advance()
+            return
         }
         val f = current ?: return
-        val v = VoiceParse.value(f, t, LocalDate.now())
+        val v = VoiceParse.value(f.spec, VoiceParse.tokens(text), LocalDate.now())
         if (v == null) {
-            notice = "Not understood. Try again, or say skip."
-            listen()
+            notice = "Not understood. Say it again, or say skip."
+            heard = ""
             return
         }
-        set(f, v)
-        notice = "Saved: ${f.label}"
+        put(f, v)
+        notice = "Saved: ${f.spec.label}"
         advance()
     }
 
-    private fun set(f: FieldSpec, v: String) {
-        history.addLast(f.id to values[f.id])
+    private fun put(f: VoiceField, v: String) {
+        history.addLast(fields.indexOf(f) to f.get())
         if (history.size > 50) history.removeFirst()
-        if (v.isEmpty()) values.remove(f.id) else values[f.id] = v
+        f.set(v)
+    }
+
+    fun skip() {
+        pending = ""
+        advance()
     }
 
     fun advance() {
+        handler.removeCallbacks(commit)
+        pending = ""
         if (index + 1 >= fields.size) finish() else { index++; listen() }
     }
 
@@ -182,34 +256,36 @@ class VoiceController(
             listen()
             return
         }
-        val (id, old) = last
-        if (old == null) values.remove(id) else values[id] = old
-        index = fields.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        fields.getOrNull(last.first)?.set(last.second)
+        index = last.first.coerceAtLeast(0)
         notice = "Undone."
         listen()
     }
 
     private fun finish() {
+        handler.removeCallbacks(commit)
         VoiceEngine.stop()
         active = false
         message = "All fields done. Check the form, then save."
     }
 
     fun stop() {
+        handler.removeCallbacks(commit)
+        pending = ""
         VoiceEngine.stop()
         active = false
     }
 }
 
 @Composable
-fun rememberVoiceController(fields: List<FieldSpec>, values: SnapshotStateMap<String, String>): VoiceController {
+fun rememberVoiceController(fields: List<VoiceField>): VoiceController {
     val context = LocalContext.current.applicationContext
-    val controller = remember { VoiceController(context, fields, values) }
+    val controller = remember { VoiceController(context, fields, VoicePrefs(context)) }
     DisposableEffect(controller) { onDispose { controller.stop() } }
     return controller
 }
 
-/** The Dictate bar. Put it in a Scaffold's bottomBar. */
+/** The Dictate bar. Put it in any Scaffold's bottomBar. */
 @Composable
 fun VoiceBar(c: VoiceController) {
     val context = LocalContext.current
@@ -227,11 +303,11 @@ fun VoiceBar(c: VoiceController) {
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (!c.active) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("VOICE ENTRY", style = EyebrowStyle, color = s.onSurfaceVariant)
                         Text(
@@ -243,16 +319,19 @@ fun VoiceBar(c: VoiceController) {
                     Button(onClick = { begin() }, enabled = !c.loading) { Text("Dictate") }
                 }
             } else {
-                Text("FIELD ${c.index + 1} OF ${c.total}", style = EyebrowStyle, color = s.onSurfaceVariant)
-                Text(c.current?.label.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("FIELD ${c.index + 1} OF ${c.total}", style = EyebrowStyle, color = s.onSurfaceVariant)
+                    TextButton(onClick = { c.cyclePause() }) { Text("Pause: ${c.pauseLabel}") }
+                }
+                Text(c.current?.spec?.label.orEmpty(), style = MaterialTheme.typography.titleMedium)
                 Text(c.message, style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 Text(c.heard.ifBlank { "..." }, style = HandStyle, color = s.secondary)
                 if (c.notice.isNotBlank()) Text(c.notice, style = MaterialTheme.typography.bodySmall, color = s.primary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.back() }, modifier = Modifier.weight(1f)) { Text("Back") }
-                    OutlinedButton(onClick = { c.advance() }, modifier = Modifier.weight(1f)) { Text("Skip") }
                     OutlinedButton(onClick = { c.undo() }, modifier = Modifier.weight(1f)) { Text("Undo") }
-                    Button(onClick = { c.stop() }, modifier = Modifier.weight(1f)) { Text("Stop") }
+                    Button(onClick = { c.commitNow() }, modifier = Modifier.weight(1f)) { Text("Next") }
+                    OutlinedButton(onClick = { c.stop() }, modifier = Modifier.weight(1f)) { Text("Stop") }
                 }
             }
         }
