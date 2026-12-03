@@ -1,6 +1,6 @@
 package ke.co.afyareport.domain
 
-data class Choice(val code: String, val label: String)
+data class Choice(val code: String, val label: String, val letter: String? = null)
 
 fun List<Choice>.labelOf(code: String): String = firstOrNull { it.code == code }?.label ?: code
 

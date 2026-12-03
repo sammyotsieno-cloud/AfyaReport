@@ -60,7 +60,7 @@ private val columns = listOf(
     GridColumn("Patient Name", 100.dp, L, "C"),
     GridColumn("Age\n(in years)", 60.dp, C, "D"),
     GridColumn("Sex:\nIndicate\n(M/F/others)", 76.dp, C, "E"),
-    GridColumn("Visit for\nthe month:\n1,2,3 etc", 76.dp, C, "F"),
+    GridColumn("Visit for\nthe month:\nF = first\nR = revisit", 76.dp, C, "F"),
     GridColumn("Weight\n(kg)", 54.dp, C, "G"),
     GridColumn("Height\n(cm)", 54.dp, C, "H"),
     GridColumn("BMI\n(Key 1)", 70.dp, C, "I"),
@@ -105,6 +105,16 @@ private fun bmiBand(b: Double): String = when {
     else -> "d"
 }
 
+/** F for the first visit of the month, R for each revisit. The month's visit count is 1 plus the number of R's. */
+private fun visitMark(v: VisitEntity, all: List<VisitEntity>): String {
+    val month = YearMonth.from(v.visitDate.asDate())
+    val earlier = all.count {
+        it.patientId == v.patientId && YearMonth.from(it.visitDate.asDate()) == month &&
+            (it.visitDate < v.visitDate || (it.visitDate == v.visitDate && it.id < v.id))
+    }
+    return if (earlier == 0) "F" else "R"
+}
+
 private fun buildLines(patients: List<PatientEntity>, visits: List<VisitEntity>, month: YearMonth): List<Line> {
     val byId = patients.associateBy { it.id }
     val inMonth = visits
@@ -123,7 +133,7 @@ private fun buildLines(patients: List<PatientEntity>, visits: List<VisitEntity>,
                 p?.name.orEmpty(),
                 v.age?.toString().orEmpty(),
                 v.sex,
-                v.visitNo?.toString().orEmpty(),
+                visitMark(v, visits),
                 num(v.weightKg),
                 num(v.heightCm),
                 bmi?.let { String.format(Locale.US, "%.1f (%s)", it, bmiBand(it)) }.orEmpty(),

@@ -1,11 +1,7 @@
-@file:OptIn(ExperimentalLayoutApi::class)
-
 package ke.co.afyareport.ui.common
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -25,13 +21,12 @@ import ke.co.afyareport.domain.FieldKind
 import ke.co.afyareport.domain.FieldSpec
 import ke.co.afyareport.domain.Keys
 import ke.co.afyareport.domain.dayFormat
-import ke.co.afyareport.ui.theme.FilterChip
 import ke.co.afyareport.ui.theme.OutlinedButton
 import ke.co.afyareport.ui.theme.OutlinedTextField
 import ke.co.afyareport.ui.theme.SectionHeader
 import java.time.LocalDate
 
-/** Builds the entry form for any register from its field list. Compulsory fields get a star. */
+/** Builds the entry form for any register from its field list. Compulsory fields get a star. Keyed fields take their letter codes. */
 @Composable
 fun FieldForm(
     fields: List<FieldSpec>,
@@ -85,25 +80,27 @@ fun FieldForm(
                             )
                         }
                     }
-                    FieldKind.CHOICE -> SingleChoice(label, f.choices, values[f.id].orEmpty(), { values[f.id] = it; onChange() }, error)
-                    FieldKind.YESNO -> SingleChoice(label, Keys.yesNo, values[f.id].orEmpty(), { values[f.id] = it; onChange() }, error)
-                    FieldKind.MULTI -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(label, style = MaterialTheme.typography.labelLarge)
-                        val chosen = values[f.id].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            f.choices.forEach { c ->
-                                FilterChip(
-                                    selected = c.code in chosen,
-                                    onClick = {
-                                        val next = if (c.code in chosen) chosen - c.code else chosen + c.code
-                                        values[f.id] = f.choices.map { it.code }.filter { it in next }.joinToString(",")
-                                        onChange()
-                                    },
-                                    label = { Text(c.label) }
-                                )
-                            }
+                    FieldKind.CHOICE ->
+                        if (f.choices.any { it.letter != null }) {
+                            KeyChips(
+                                label, f.choices, setOf(values[f.id].orEmpty()).filter { it.isNotBlank() }.toSet(),
+                                { c -> values[f.id] = if (values[f.id] == c) "" else c; onChange() }, error
+                            )
+                        } else {
+                            SingleChoice(label, f.choices, values[f.id].orEmpty(), { values[f.id] = it; onChange() }, error)
                         }
-                        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    FieldKind.YESNO -> SingleChoice(label, Keys.yesNo, values[f.id].orEmpty(), { values[f.id] = it; onChange() }, error)
+                    FieldKind.MULTI -> {
+                        val chosen = values[f.id].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+                        KeyChips(
+                            label, f.choices, chosen,
+                            { code ->
+                                val next = if (code in chosen) chosen - code else chosen + code
+                                values[f.id] = f.choices.map { it.code }.filter { it in next }.joinToString(",")
+                                onChange()
+                            },
+                            error
+                        )
                     }
                 }
             }

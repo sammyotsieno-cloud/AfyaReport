@@ -12,7 +12,7 @@ class KeyItem(val id: String, val label: String, val older: String?, val newer: 
     fun letter(): String? = if (EDITION_270 == Edition270.OLDER) older else newer
 }
 
-fun List<KeyItem>.choices(): List<Choice> = map { Choice(it.id, it.label) }
+fun List<KeyItem>.choices(): List<Choice> = filter { it.letter() != null }.map { Choice(it.id, it.label, it.letter()) }
 
 /** "T1DM,HTN" becomes the printed letters, for example "a, d". Items without a letter show their name. */
 fun List<KeyItem>.lettersOf(raw: String): String =

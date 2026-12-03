@@ -554,12 +554,12 @@ fun VisitFormScreen(
                             FilterChip(
                                 selected = cur == "1",
                                 onClick = { form.toggleComplication(kind.code, "1") },
-                                label = { Text("${kind.code}1 New") }
+                                label = { Text("${kind.code}1") }
                             )
                             FilterChip(
                                 selected = cur == "2",
                                 onClick = { form.toggleComplication(kind.code, "2") },
-                                label = { Text("${kind.code}2 Pre-existing") }
+                                label = { Text("${kind.code}2") }
                             )
                         }
                     }
