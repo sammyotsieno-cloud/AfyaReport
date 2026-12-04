@@ -22,8 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import ke.co.afyareport.data.AppDatabase
 import ke.co.afyareport.data.PatientEntity
 import ke.co.afyareport.data.Repo
 import ke.co.afyareport.data.VisitEntity
@@ -42,18 +44,19 @@ import ke.co.afyareport.ui.theme.GridColumn
 import ke.co.afyareport.ui.theme.OutlinedButton
 import ke.co.afyareport.ui.theme.OutlinedTextField
 import ke.co.afyareport.ui.theme.RegisterGrid
+import ke.co.afyareport.ui.theme.RegisterSort
+import ke.co.afyareport.ui.theme.SortButton
+import ke.co.afyareport.ui.theme.compareNumbers
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-/** Newest visit at the top. Set to false to read it like the book, oldest first. */
-private const val NEWEST_FIRST = true
 
 private val dateFmt = DateTimeFormatter.ofPattern("d/M/yy")
 private val C = TextAlign.Center
 private val L = TextAlign.Start
 
-/** MOH 222, revised July 2022: columns A to AA exactly as printed. Blood Sugar (O) has two sub-columns. */
+/** MOH 222, revised July 2022: columns A to AA exactly as printed, then one app-only column. Blood Sugar (O) has two sub-columns. */
 private val columns = listOf(
     GridColumn("Date", 52.dp, C, "A"),
     GridColumn("Patient\nNo.", 56.dp, C, "B"),
@@ -82,10 +85,18 @@ private val columns = listOf(
     GridColumn("Screened\nfor TB\n(Y/N)", 66.dp, C, "X"),
     GridColumn("TB status\nafter\nscreening\n(Key 8)", 78.dp, C, "Y"),
     GridColumn("Active\nNHIF", 56.dp, C, "Z"),
-    GridColumn("Remarks", 150.dp, L, "AA")
+    GridColumn("Remarks", 150.dp, L, "AA"),
+    GridColumn("To come\nagain (TCA)\nApp only", 96.dp, C, "+")
 )
 
-private class Line(val patientId: Long, val visitId: Long, val search: String, val cells: List<String>)
+private class Line(
+    val patientId: Long,
+    val visitId: Long,
+    val search: String,
+    val cells: List<String>,
+    val date: Long,
+    val number: String
+)
 
 private fun num(d: Double?): String =
     d?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: ""
@@ -105,8 +116,9 @@ private fun bmiBand(b: Double): String = when {
     else -> "d"
 }
 
-/** F for the first visit of the month, R for each revisit. The month's visit count is 1 plus the number of R's. */
+/** F for the first visit of the month, R for each revisit. What was entered wins; otherwise it is worked out from the dates. */
 private fun visitMark(v: VisitEntity, all: List<VisitEntity>): String {
+    v.visitNo?.let { return if (it <= 1) "F" else "R" }
     val month = YearMonth.from(v.visitDate.asDate())
     val earlier = all.count {
         it.patientId == v.patientId && YearMonth.from(it.visitDate.asDate()) == month &&
@@ -115,12 +127,14 @@ private fun visitMark(v: VisitEntity, all: List<VisitEntity>): String {
     return if (earlier == 0) "F" else "R"
 }
 
-private fun buildLines(patients: List<PatientEntity>, visits: List<VisitEntity>, month: YearMonth): List<Line> {
+private fun buildLines(
+    patients: List<PatientEntity>,
+    visits: List<VisitEntity>,
+    month: YearMonth,
+    tca: Map<Long, Long>
+): List<Line> {
     val byId = patients.associateBy { it.id }
-    val inMonth = visits
-        .filter { YearMonth.from(it.visitDate.asDate()) == month }
-        .sortedWith(compareBy<VisitEntity>({ it.visitDate }, { it.id }))
-    val out = inMonth.map { v ->
+    return visits.filter { YearMonth.from(it.visitDate.asDate()) == month }.map { v ->
         val p = byId[v.patientId]
         val mark = v.status.ifBlank { "x" }
         val bmi = bmiOf(v.weightKg, v.heightCm)?.toString()?.toDoubleOrNull()
@@ -156,11 +170,13 @@ private fun buildLines(patients: List<PatientEntity>, visits: List<VisitEntity>,
                 v.tbScreened,
                 v.tbStatus,
                 v.nhif,
-                v.remarks
-            )
+                v.remarks,
+                tca[v.id]?.let { LocalDate.ofEpochDay(it).format(dateFmt) }.orEmpty()
+            ),
+            v.visitDate,
+            p?.patientNo.orEmpty()
         )
     }
-    return if (NEWEST_FIRST) out.reversed() else out
 }
 
 @Composable
@@ -171,13 +187,18 @@ fun DailyRegisterScreen(
     onEditVisit: (Long) -> Unit = {},
     onAdd: () -> Unit
 ) {
+    val context = LocalContext.current
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
+    val extraFlow = remember { AppDatabase.get(context).extraDao().observeAll() }
+    val extraRows by extraFlow.collectAsState(initial = emptyList())
+    val tca = remember(extraRows) { extraRows.mapNotNull { e -> e.tca?.let { e.visitId to it } }.toMap() }
     var month by remember { mutableStateOf(YearMonth.now()) }
     var initialized by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf(true) }
+    var sort by remember { mutableStateOf(RegisterSort.DATE_DESC) }
 
     LaunchedEffect(visits.isEmpty()) {
         if (!initialized && visits.isNotEmpty()) {
@@ -187,10 +208,22 @@ fun DailyRegisterScreen(
     }
 
     val months = remember(visits) { visits.map { YearMonth.from(it.visitDate.asDate()) }.toSet() }
-    val lines = remember(patients, visits, month) { buildLines(patients, visits, month) }
+    val lines = remember(patients, visits, month, tca) { buildLines(patients, visits, month, tca) }
     val shown = remember(lines, query) {
         val q = query.trim()
         if (q.isEmpty()) lines else lines.filter { it.search.contains(q, ignoreCase = true) }
+    }
+    val sorted = remember(shown, sort) {
+        when (sort) {
+            RegisterSort.DATE_ASC -> shown.sortedWith(compareBy<Line>({ it.date }, { it.visitId }))
+            RegisterSort.DATE_DESC -> shown.sortedWith(compareByDescending<Line> { it.date }.thenByDescending { it.visitId })
+            RegisterSort.NUMBER_ASC -> shown.sortedWith(
+                Comparator<Line> { a, b -> compareNumbers(a.number, b.number) }.thenBy { it.date }.thenBy { it.visitId }
+            )
+            RegisterSort.NUMBER_DESC -> shown.sortedWith(
+                Comparator<Line> { a, b -> compareNumbers(a.number, b.number, descending = true) }.thenBy { it.date }.thenBy { it.visitId }
+            )
+        }
     }
 
     Scaffold(
@@ -198,16 +231,18 @@ fun DailyRegisterScreen(
         topBar = { AfyaTopBar(title = "Daily register", onBack = onBack) }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
+            Text(
+                "MOH 222 - ${lines.size} VISITS" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
+                style = EyebrowStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
             Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "MOH 222 - ${lines.size} VISITS" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
-                    style = EyebrowStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                SortButton(sort, { sort = it })
                 FilterChip(selected = pin, onClick = { pin = !pin }, label = { Text("Pin first columns") })
             }
             MonthSelector(month = month, onChange = { month = it }, monthsWithData = months, label = null)
@@ -218,15 +253,21 @@ fun DailyRegisterScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(10.dp))
+            Text(
+                "Tap a row to edit the visit. Long press for the patient summary.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Spacer(Modifier.height(8.dp))
             RegisterGrid(
                 columns = columns,
-                rows = shown.map { it.cells },
+                rows = sorted.map { it.cells },
                 frozen = if (pin) 3 else 0,
                 modifier = Modifier.weight(1f),
                 emptyText = if (lines.isEmpty()) "No visits in this month." else "No match.",
-                onRowClick = { idx -> onEditVisit(shown[idx].visitId) },
-                onRowLongClick = { idx -> onOpenPatient(shown[idx].patientId) }
+                onRowClick = { idx -> onEditVisit(sorted[idx].visitId) },
+                onRowLongClick = { idx -> onOpenPatient(sorted[idx].patientId) }
             )
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 10.dp),

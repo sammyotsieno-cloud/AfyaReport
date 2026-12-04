@@ -57,6 +57,9 @@ import ke.co.afyareport.ui.theme.GridColumn
 import ke.co.afyareport.ui.theme.OutlinedButton
 import ke.co.afyareport.ui.theme.OutlinedTextField
 import ke.co.afyareport.ui.theme.RegisterGrid
+import ke.co.afyareport.ui.theme.RegisterSort
+import ke.co.afyareport.ui.theme.SortButton
+import ke.co.afyareport.ui.theme.compareNumbers
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -64,15 +67,12 @@ import java.time.Period
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Newest patient at the top. Serial numbers still count up from the earliest enrolment. */
-private const val NEWEST_FIRST = true
-
 private val dateFmt = DateTimeFormatter.ofPattern("d/M/yy")
 private val dobFmt = DateTimeFormatter.ofPattern("d/M/yyyy")
 private val C = TextAlign.Center
 private val L = TextAlign.Start
 
-/** MOH 270, newer edition: columns A to Q exactly as printed. */
+/** MOH 270, newer edition: columns A to Q exactly as printed, then one app-only column. */
 private val columns = listOf(
     GridColumn("Serial\nNumber", 46.dp, C, "A"),
     GridColumn("Date", 52.dp, C, "B"),
@@ -90,40 +90,36 @@ private val columns = listOf(
     GridColumn("Complications/\nCo-morbidities\nat enrolment\n(2)", 114.dp, C, "N"),
     GridColumn("Treatment\nat enrolment\n(3)", 86.dp, C, "O"),
     GridColumn("NHIF\n(Y/N)", 54.dp, C, "P"),
-    GridColumn("Remarks", 150.dp, L, "Q")
+    GridColumn("Remarks", 150.dp, L, "Q"),
+    GridColumn("Next visit\n(TCA)\nApp only", 84.dp, C, "+")
 )
 
-/** Which field each column edits. Serial Number is worked out, so it has none. */
+/** Which field each column edits. Serial Number and the TCA column are worked out, so they have none. */
 private val columnFields = listOf(
     null, "date", "patientNo", "name", "dob", "sex", "phone", "subCounty", "village", "landmark",
-    "supporter", "diagnosis", "yearOfDiagnosis", "complications", "treatment", "nhif", "remarks"
+    "supporter", "diagnosis", "yearOfDiagnosis", "complications", "treatment", "nhif", "remarks", null
 )
 
-private class Line(val patient: PatientEntity, val cells: List<String>, val vals: Map<String, String>)
+private class Line(
+    val patient: PatientEntity,
+    val cells: List<String>,
+    val vals: Map<String, String>,
+    val day: LocalDate
+)
 
 private fun dayOf(v: String?): LocalDate? = v?.toLongOrNull()?.let { LocalDate.ofEpochDay(it) }
-
-/** Patient numbers compare as numbers when they are numbers (37 before 112). Blank numbers go last. */
-private fun compareNumbers(a: String, b: String): Int = when {
-    a.isBlank() && b.isBlank() -> 0
-    a.isBlank() -> 1
-    b.isBlank() -> -1
-    else -> {
-        val na = a.filter { it.isDigit() }.toLongOrNull()
-        val nb = b.filter { it.isDigit() }.toLongOrNull()
-        if (na != null && nb != null && na != nb) na.compareTo(nb) else a.compareTo(b, ignoreCase = true)
-    }
-}
 
 private class Enrolment(val p: PatientEntity, val vals: Map<String, String>, val day: LocalDate)
 
 private fun build(
     patients: List<PatientEntity>,
     visits: List<VisitEntity>,
-    entries: Map<Long, Map<String, String>>
+    entries: Map<Long, Map<String, String>>,
+    tcaByVisit: Map<Long, Long>
 ): List<Line> {
-    val first = visits.groupBy { it.patientId }
-        .mapValues { (_, v) -> v.minWithOrNull(compareBy<VisitEntity>({ it.visitDate }, { it.id })) }
+    val byPatient = visits.groupBy { it.patientId }
+    val first = byPatient.mapValues { (_, v) -> v.minWithOrNull(compareBy<VisitEntity>({ it.visitDate }, { it.id })) }
+    val latest = byPatient.mapValues { (_, v) -> v.maxWithOrNull(compareBy<VisitEntity>({ it.visitDate }, { it.id })) }
 
     val ordered = patients.map { p ->
         val fv = first[p.id]
@@ -137,13 +133,14 @@ private fun build(
             .thenBy { it.p.id }
     )
 
-    val out = ordered.mapIndexed { index, r ->
+    return ordered.mapIndexed { index, r ->
         val v = r.vals
         fun t(id: String) = v[id].orEmpty()
         val supporter = t("supporter").ifBlank {
             listOf(t("supporterContact"), t("supporterRelationship")).filter { it.isNotBlank() }.joinToString(" ")
         }
         val dob = dayOf(v["dob"])?.format(dobFmt) ?: r.p.age?.let { "~${it}y" }.orEmpty()
+        val next = latest[r.p.id]?.let { tcaByVisit[it.id] }?.let { LocalDate.ofEpochDay(it).format(dateFmt) }.orEmpty()
         Line(
             r.p,
             listOf(
@@ -163,12 +160,13 @@ private fun build(
                 Keys270.complications.lettersOf(t("complications")),
                 Keys270.treatment.lettersOf(t("treatment")),
                 t("nhif"),
-                t("remarks")
+                t("remarks"),
+                next
             ),
-            v
+            v,
+            r.day
         )
     }
-    return if (NEWEST_FIRST) out.reversed() else out
 }
 
 private fun currentValue(line: Line, id: String): String = when (id) {
@@ -229,22 +227,43 @@ fun PermanentRegisterScreen(
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
     val entryFlow = remember { AppDatabase.get(context).entryDao().observe("moh270") }
     val entryRows by entryFlow.collectAsState(initial = emptyList())
+    val extraFlow = remember { AppDatabase.get(context).extraDao().observeAll() }
+    val extraRows by extraFlow.collectAsState(initial = emptyList())
     var query by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf(true) }
+    var sort by remember { mutableStateOf(RegisterSort.DATE_DESC) }
     var editing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
 
     val entries = remember(entryRows) { entryRows.associate { it.patientId to parseValues(it.valuesJson) } }
-    val lines = remember(patients, visits, entries) { build(patients, visits, entries) }
+    val tcaByVisit = remember(extraRows) { extraRows.mapNotNull { e -> e.tca?.let { e.visitId to it } }.toMap() }
+    val lines = remember(patients, visits, entries, tcaByVisit) { build(patients, visits, entries, tcaByVisit) }
     val shown = remember(lines, query) {
         val q = query.trim()
         if (q.isEmpty()) lines
         else lines.filter { it.patient.patientNo.contains(q, ignoreCase = true) || it.patient.name.contains(q, ignoreCase = true) }
     }
+    val sorted = remember(shown, sort) {
+        when (sort) {
+            RegisterSort.DATE_ASC -> shown.sortedWith(
+                compareBy<Line> { it.day }.thenComparator { a, b -> compareNumbers(a.patient.patientNo, b.patient.patientNo) }.thenBy { it.patient.id }
+            )
+            RegisterSort.DATE_DESC -> shown.sortedWith(
+                compareByDescending<Line> { it.day }.thenComparator { a, b -> compareNumbers(a.patient.patientNo, b.patient.patientNo, descending = true) }
+                    .thenByDescending { it.patient.id }
+            )
+            RegisterSort.NUMBER_ASC -> shown.sortedWith(
+                Comparator<Line> { a, b -> compareNumbers(a.patient.patientNo, b.patient.patientNo) }.thenBy { it.day }.thenBy { it.patient.id }
+            )
+            RegisterSort.NUMBER_DESC -> shown.sortedWith(
+                Comparator<Line> { a, b -> compareNumbers(a.patient.patientNo, b.patient.patientNo, descending = true) }.thenBy { it.day }.thenBy { it.patient.id }
+            )
+        }
+    }
 
     editing?.let { (r, c) ->
-        val line = shown.getOrNull(r)
+        val line = sorted.getOrNull(r)
         val id = columnFields.getOrNull(c)
         val spec = Fields270.all.firstOrNull { it.id == id }
         if (line != null && id != null && spec != null) {
@@ -265,16 +284,18 @@ fun PermanentRegisterScreen(
         topBar = { AfyaTopBar(title = "Permanent register", onBack = onBack) }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
+            Text(
+                "MOH 270 - ${lines.size} ENROLLED" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
+                style = EyebrowStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
             Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "MOH 270 - ${lines.size} ENROLLED" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
-                    style = EyebrowStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                SortButton(sort, { sort = it })
                 FilterChip(selected = pin, onClick = { pin = !pin }, label = { Text("Pin first columns") })
             }
             notice?.let { Notice(it, warning = true) }
@@ -294,19 +315,20 @@ fun PermanentRegisterScreen(
             Spacer(Modifier.height(8.dp))
             RegisterGrid(
                 columns = columns,
-                rows = shown.map { it.cells },
+                rows = sorted.map { it.cells },
                 frozen = if (pin) 4 else 0,
                 modifier = Modifier.weight(1f),
                 emptyText = if (lines.isEmpty()) "No patients enrolled yet." else "No match.",
                 onCellClick = { r, c ->
                     if (columnFields.getOrNull(c) == null) {
-                        notice = "Serial Number is worked out from the enrolment date, so it cannot be edited."
+                        notice = if (c == 0) "Serial Number is worked out from the enrolment date, so it cannot be edited."
+                        else "The next visit comes from the latest visit's TCA date. Change it in that visit."
                     } else {
                         notice = null
                         editing = r to c
                     }
                 },
-                onRowLongClick = { idx -> onOpenPatient(shown[idx].patient.id) }
+                onRowLongClick = { idx -> onOpenPatient(sorted[idx].patient.id) }
             )
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 10.dp),

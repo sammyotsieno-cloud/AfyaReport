@@ -78,6 +78,10 @@ import ke.co.afyareport.ui.common.SuggestionPanel
 import ke.co.afyareport.ui.theme.AfyaTopBar
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.OutlinedButton
+import ke.co.afyareport.data.AppDatabase
+import ke.co.afyareport.data.VisitExtraEntity
+import ke.co.afyareport.domain.Choice
+import ke.co.afyareport.ui.common.KeyChips
 import ke.co.afyareport.ui.theme.SectionHeader
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -122,6 +126,9 @@ fun VisitFormScreen(
     var pendingNext by remember { mutableStateOf<Boolean?>(null) }
     var dismissed by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var linkedId by remember { mutableStateOf<Long?>(null) }
+    var tcaDay by remember { mutableStateOf<Long?>(null) }
+    var pickTca by remember { mutableStateOf(false) }
+    val extraDao = remember { AppDatabase.get(afyaCtx).extraDao() }
 
     LaunchedEffect(entryId) {
         if (entryId != 0L) {
@@ -130,6 +137,7 @@ fun VisitFormScreen(
                 existing = v
                 form.load(v, repo.dao.getPatient(v.patientId))
                 linkedId = v.patientId
+                tcaDay = extraDao.get(v.id)?.tca
                 if (form.complications.isNotEmpty()) showComp = true
             }
         } else {
@@ -234,9 +242,11 @@ fun VisitFormScreen(
             drafts.clear()
             try {
                 if (base == null) {
-                    repo.saveNewVisit(form.patientNo, form.name, matched?.id, form.sex, typedAge, entity)
+                    val savedId = repo.saveNewVisit(form.patientNo, form.name, matched?.id, form.sex, typedAge, entity)
+                    if (tcaDay != null) extraDao.put(VisitExtraEntity(savedId, tcaDay))
                 } else {
                     repo.saveChangedVisit(form.patientNo, form.name, base.patientId, entity)
+                    if (tcaDay != null) extraDao.put(VisitExtraEntity(base.id, tcaDay)) else extraDao.delete(base.id)
                 }
                 prefs.setLastDate(form.date.toEpochDay())
             } catch (e: Exception) {
@@ -255,6 +265,7 @@ fun VisitFormScreen(
                 showComp = false
                 dismissed = emptySet()
                 prefs.lastDate()?.let { form.date = LocalDate.ofEpochDay(it) }
+                tcaDay = null
                 savedNote = "Saved $label" + if (wasEnrolled) " (revisit)" else " (new patient)"
                 finished = false
                 scroll.scrollTo(0)
@@ -479,9 +490,15 @@ fun VisitFormScreen(
                     onDismiss = { dismissed = dismissed + it.facts.patient.id }
                 )
             }
-            NumberField(
-                "Visit for the month" + star(FormField.VISIT_NO), form.visitNo,
-                { form.visitNo = it; visitNoTouched = true }, errors[FormField.VISIT_NO], decimal = false
+            KeyChips(
+                label = "Visit for the month" + star(FormField.VISIT_NO),
+                options = listOf(Choice("F", "First visit of the month", "F"), Choice("R", "Revisit in the month", "R")),
+                selected = setOf(if ((form.visitNo.trim().toIntOrNull() ?: (monthCount + 1)) <= 1) "F" else "R"),
+                onToggle = { code ->
+                    visitNoTouched = true
+                    form.visitNo = if (code == "F") "1" else maxOf(monthCount + 1, 2).toString()
+                },
+                error = errors[FormField.VISIT_NO]
             )
 
             SectionHeader("Measurements (G to K)")
@@ -609,6 +626,15 @@ fun VisitFormScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth()
             )
+            OutlinedButton(onClick = { pickTca = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("To come again (TCA, app only): " + (tcaDay?.let { LocalDate.ofEpochDay(it).format(dayFormat) } ?: "not set"))
+            }
+            if (tcaDay != null) {
+                TextButton(onClick = { tcaDay = null }) { Text("Clear TCA date") }
+            }
+            if (pickTca) {
+                DatePickDialog(tcaDay?.let { LocalDate.ofEpochDay(it) } ?: form.date.plusDays(30), { tcaDay = it.toEpochDay() }, { pickTca = false })
+            }
             Spacer(Modifier.height(24.dp))
         }
     }

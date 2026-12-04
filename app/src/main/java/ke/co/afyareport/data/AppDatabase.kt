@@ -8,13 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PatientEntity::class, VisitEntity::class, MonthCountsEntity::class, RegisterEntryEntity::class],
-    version = 3,
+    entities = [PatientEntity::class, VisitEntity::class, MonthCountsEntity::class, RegisterEntryEntity::class, VisitExtraEntity::class],
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
     abstract fun entryDao(): EntryDao
+    abstract fun extraDao(): VisitExtraDao
 
     companion object {
         const val NAME = "afya_dmhtn.db"
@@ -36,12 +37,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** App-only extras for a visit, starting with the date the patient is asked to come again. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `visit_extras` (`visitId` INTEGER NOT NULL, `tca` INTEGER, PRIMARY KEY(`visitId`), FOREIGN KEY(`visitId`) REFERENCES `visits`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
         }
     }
