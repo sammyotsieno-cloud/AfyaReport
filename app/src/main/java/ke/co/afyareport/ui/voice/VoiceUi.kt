@@ -5,6 +5,7 @@ package ke.co.afyareport.ui.voice
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,6 +69,10 @@ fun List<FieldSpec>.asVoiceFields(values: SnapshotStateMap<String, String>): Lis
 class VoicePrefs(context: Context) {
     private val sp = context.getSharedPreferences("afyareport_voice", Context.MODE_PRIVATE)
     fun settleMs(): Int = sp.getInt("settle_ms", 2000)
+    fun limited(): Boolean = sp.getBoolean("limited_words", true)
+    fun setLimited(v: Boolean) {
+        sp.edit().putBoolean("limited_words", v).apply()
+    }
     fun setSettleMs(v: Int) {
         sp.edit().putInt("settle_ms", v).apply()
     }
@@ -87,11 +92,17 @@ class VoiceController(
         private set
     var heard by mutableStateOf("")
         private set
-    var message by mutableStateOf("")
+    var message by mutableStateOf(if (EngineStore.isCurrent(appContext)) "" else "The voice engine (about 40 MB) is downloaded once and kept when you update the app.")
         private set
     var notice by mutableStateOf("")
         private set
     var settleMs by mutableIntStateOf(prefs.settleMs())
+        private set
+    var limited by mutableStateOf(prefs.limited())
+        private set
+    var engineReady by mutableStateOf(EngineStore.isCurrent(appContext))
+        private set
+    var installing by mutableStateOf(false)
         private set
 
     private val handler = Handler(Looper.getMainLooper())
@@ -111,8 +122,56 @@ class VoiceController(
         notice = if (settleMs == 0) "Manual: say next, or tap Next, to move on." else "Waits ${settleMs / 1000.0} s after you stop."
     }
 
+    fun toggleLimited() {
+        limited = !limited
+        prefs.setLimited(limited)
+        notice = if (limited) "Limited words: hears only what this field accepts." else "Free words: hears anything, so you see the raw engine."
+        if (active) listen()
+    }
+
+    private fun installDone(error: Throwable?) {
+        installing = false
+        VoiceEngine.unload()
+        engineReady = EngineStore.isCurrent(appContext)
+        message = if (error == null) "Voice engine installed. Tap Dictate." else "Install failed: ${error.message ?: "unknown problem"}"
+    }
+
+    fun downloadEngine(scope: CoroutineScope) {
+        if (installing) return
+        installing = true
+        message = "Downloading the voice engine..."
+        scope.launch {
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    EngineStore.download(appContext) { p -> handler.post { message = "Downloading the voice engine: $p%" } }
+                }.exceptionOrNull()
+            }
+            installDone(err)
+        }
+    }
+
+    fun importEngine(uri: Uri, scope: CoroutineScope) {
+        if (installing) return
+        installing = true
+        message = "Unpacking the voice engine..."
+        scope.launch {
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = appContext.contentResolver.openInputStream(uri) ?: error("That file could not be opened.")
+                    stream.use { EngineStore.install(appContext, it) }
+                }.exceptionOrNull()
+            }
+            installDone(err)
+        }
+    }
+
     fun start(scope: CoroutineScope) {
         if (active || loading) return
+        if (!EngineStore.isCurrent(appContext)) {
+            engineReady = false
+            message = "Install the voice engine first."
+            return
+        }
         val firstEmpty = fields.indexOfFirst { it.get().isBlank() }
         index = if (firstEmpty < 0) 0 else firstEmpty
         notice = ""
@@ -161,7 +220,7 @@ class VoiceController(
             return
         }
         message = prompt(f.spec)
-        VoiceEngine.listen(VoiceParse.vocabulary(f.spec), object : VoiceEngine.Listener {
+        VoiceEngine.listen(if (limited) VoiceParse.vocabulary(f.spec) else null, object : VoiceEngine.Listener {
             override fun onPartial(text: String) {
                 val p = text.replace("[unk]", "").trim()
                 if (p.isNotEmpty()) {
@@ -316,12 +375,19 @@ fun VoiceBar(c: VoiceController) {
                             color = s.onSurfaceVariant
                         )
                     }
-                    Button(onClick = { begin() }, enabled = !c.loading) { Text("Dictate") }
+                    if (c.engineReady) {
+                        Button(onClick = { begin() }, enabled = !c.loading) { Text("Dictate") }
+                    } else {
+                        EngineSetupButtons(c)
+                    }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("FIELD ${c.index + 1} OF ${c.total}", style = EyebrowStyle, color = s.onSurfaceVariant)
-                    TextButton(onClick = { c.cyclePause() }) { Text("Pause: ${c.pauseLabel}") }
+                    Row {
+                        TextButton(onClick = { c.toggleLimited() }) { Text("Words: ${if (c.limited) "Limited" else "Free"}") }
+                        TextButton(onClick = { c.cyclePause() }) { Text("Pause: ${c.pauseLabel}") }
+                    }
                 }
                 Text(c.current?.spec?.label.orEmpty(), style = MaterialTheme.typography.titleMedium)
                 Text(c.message, style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)

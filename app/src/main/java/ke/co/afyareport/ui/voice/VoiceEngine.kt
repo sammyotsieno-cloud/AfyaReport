@@ -7,11 +7,9 @@ import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
 import org.vosk.android.SpeechService
-import java.io.File
 
-/** Offline speech engine (Vosk). The model is loaded once and shared. Nothing leaves the phone. */
+/** Offline speech engine (Vosk). The model lives in app storage, outside the app package. Nothing leaves the phone. */
 object VoiceEngine {
-    private const val ASSET_DIR = "vosk-model-en"
     private const val SAMPLE_RATE = 16000.0f
 
     private var model: Model? = null
@@ -27,29 +25,20 @@ object VoiceEngine {
 
     fun isReady(): Boolean = model != null
 
-    /** Copies the model out of the app the first time, then loads it. Call off the main thread. */
+    /** Loads the installed engine. Call off the main thread. */
     @Synchronized
     fun load(context: Context) {
         if (model != null) return
-        val target = File(context.filesDir, "vosk-model")
-        val marker = File(target, ".complete")
-        if (!marker.exists()) {
-            target.deleteRecursively()
-            copyAssets(context, ASSET_DIR, target)
-            marker.writeText("ok")
-        }
-        model = Model(target.absolutePath)
+        if (!EngineStore.isCurrent(context)) error("The voice engine is not installed.")
+        model = Model(EngineStore.modelDir(context).absolutePath)
     }
 
-    private fun copyAssets(context: Context, assetPath: String, dest: File) {
-        val names = context.assets.list(assetPath) ?: emptyArray()
-        if (names.isEmpty()) {
-            dest.parentFile?.mkdirs()
-            context.assets.open(assetPath).use { input -> dest.outputStream().use { input.copyTo(it) } }
-        } else {
-            dest.mkdirs()
-            for (n in names) copyAssets(context, "$assetPath/$n", File(dest, n))
-        }
+    /** Forgets the loaded model, for example after a new engine is installed. */
+    @Synchronized
+    fun unload() {
+        stop()
+        model?.let { m -> runCatching { m.close() } }
+        model = null
     }
 
     private fun field(json: String?, key: String): String =

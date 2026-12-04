@@ -64,11 +64,13 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val entryFlow = remember { AppDatabase.get(context).entryDao().observe(register.id) }
     val entryRows by entryFlow.collectAsState(initial = emptyList())
     val today = remember { LocalDate.now() }
-    val values = remember { mutableStateMapOf("date" to today.toEpochDay().toString()) }
+    val fieldPrefs = remember { FieldPrefs(context) }
+    val values = remember { mutableStateMapOf("date" to (fieldPrefs.lastDate(register.id) ?: today.toEpochDay()).toString()) }
     val voice = rememberVoiceController(remember { register.fields.asVoiceFields(values) })
     var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf<String?>(null) }
     var dismissed by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     val no = values["patientNo"].orEmpty()
@@ -137,6 +139,7 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             error?.let { Notice(it, warning = true) }
+            saved?.let { Notice(it) }
 
             FieldForm(
                 fields = register.fields,
@@ -144,7 +147,7 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                 required = required,
                 errors = errors,
                 custom = mapOf("patientNo" to numberField),
-                onChange = { error = null }
+                onChange = { error = null; saved = null }
             )
 
             SuggestionPanel(
@@ -175,7 +178,13 @@ fun AddPatientScreen(repo: Repo, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                                     RegisterEntryEntity(register.id, p.id, valuesToJson(values.toMap()))
                                 )
                                 saving = false
-                                onSaved(p.id)
+                                fieldPrefs.setLastDate(register.id, values["date"]?.toLongOrNull() ?: today.toEpochDay())
+                                val keptDate = values["date"]
+                                values.clear()
+                                if (keptDate != null) values["date"] = keptDate
+                                errors = emptyMap()
+                                dismissed = emptySet()
+                                saved = "Saved " + p.patientNo.ifBlank { p.name.ifBlank { "patient" } } + ". Enrol the next one, or go back."
                             }
                         }
                     }

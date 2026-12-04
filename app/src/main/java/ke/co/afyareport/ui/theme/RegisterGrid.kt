@@ -1,9 +1,10 @@
 package ke.co.afyareport.ui.theme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,9 +41,11 @@ private val HeaderHeight = 92.dp
 private val RowHeight = 44.dp
 
 /**
- * A register page: printed column headings, handwritten cells, ruled grid.
+ * A register page: printed column headings, handwritten cells, ruled grid, alternate rows shaded.
  * The first [frozen] columns stay in view while the rest scroll sideways together.
+ * Tap a cell for [onCellClick] (or [onRowClick]); long press a row for [onRowLongClick].
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RegisterGrid(
     columns: List<GridColumn>,
@@ -50,11 +53,14 @@ fun RegisterGrid(
     modifier: Modifier = Modifier,
     frozen: Int = 0,
     emptyText: String = "Nothing recorded yet.",
-    onRowClick: ((Int) -> Unit)? = null
+    onRowClick: ((Int) -> Unit)? = null,
+    onCellClick: ((Int, Int) -> Unit)? = null,
+    onRowLongClick: ((Int) -> Unit)? = null
 ) {
     val s = MaterialTheme.colorScheme
     val hScroll = rememberScrollState()
     val pinned = frozen.coerceIn(0, columns.size)
+    val interactive = onRowClick != null || onCellClick != null || onRowLongClick != null
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(4.dp),
@@ -76,7 +82,7 @@ fun RegisterGrid(
                 GridCell(
                     c.width, if (c.letter.isBlank()) c.title else c.letter + "\n" + c.title,
                     MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 13.sp),
-                    s.onSurface, TextAlign.Center, s.outline, i == pinned - 1, 7
+                    s.onSurface, TextAlign.Center, s.outline, i == pinned - 1, 7, Modifier
                 )
             }
             if (rows.isEmpty()) {
@@ -88,12 +94,20 @@ fun RegisterGrid(
                     itemsIndexed(rows) { idx, row ->
                         GridLine(
                             columns, pinned, hScroll, RowHeight,
-                            if (onRowClick != null) Modifier.clickable { onRowClick(idx) } else Modifier
+                            Modifier.background(if (idx % 2 == 1) s.surfaceContainer else s.surfaceContainerLowest)
                         ) { i, c ->
+                            val click = if (interactive) {
+                                Modifier.combinedClickable(
+                                    onClick = {
+                                        if (onCellClick != null) onCellClick(idx, i) else onRowClick?.invoke(idx)
+                                    },
+                                    onLongClick = { onRowLongClick?.invoke(idx) }
+                                )
+                            } else Modifier
                             GridCell(
                                 c.width, row.getOrElse(i) { "" },
                                 HandStyle.copy(fontSize = 19.sp, lineHeight = 20.sp),
-                                s.secondary, c.align, s.outlineVariant, i == pinned - 1, 2
+                                s.secondary, c.align, s.outlineVariant, i == pinned - 1, 2, click
                             )
                         }
                     }
@@ -131,11 +145,12 @@ private fun GridCell(
     align: TextAlign,
     line: Color,
     strongRight: Boolean,
-    maxLines: Int
+    maxLines: Int,
+    modifier: Modifier
 ) {
     val strong = MaterialTheme.colorScheme.primary
     Box(
-        Modifier
+        modifier
             .width(width)
             .fillMaxHeight()
             .drawBehind {

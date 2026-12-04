@@ -13,6 +13,7 @@ android {
     defaultConfig {
         applicationId = "ke.co.afyareport"
         minSdk = 26
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         targetSdk = 36
         val buildVersionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
         versionCode = buildVersionCode

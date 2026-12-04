@@ -85,7 +85,7 @@ private val columns = listOf(
     GridColumn("Remarks", 150.dp, L, "AA")
 )
 
-private class Line(val patientId: Long, val search: String, val cells: List<String>)
+private class Line(val patientId: Long, val visitId: Long, val search: String, val cells: List<String>)
 
 private fun num(d: Double?): String =
     d?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: ""
@@ -126,6 +126,7 @@ private fun buildLines(patients: List<PatientEntity>, visits: List<VisitEntity>,
         val bmi = bmiOf(v.weightKg, v.heightCm)?.toString()?.toDoubleOrNull()
         Line(
             v.patientId,
+            v.id,
             (p?.patientNo.orEmpty() + " " + p?.name.orEmpty()),
             listOf(
                 v.visitDate.asDate().format(dateFmt),
@@ -167,6 +168,7 @@ fun DailyRegisterScreen(
     repo: Repo,
     onBack: () -> Unit,
     onOpenPatient: (Long) -> Unit,
+    onEditVisit: (Long) -> Unit = {},
     onAdd: () -> Unit
 ) {
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
@@ -223,7 +225,8 @@ fun DailyRegisterScreen(
                 frozen = if (pin) 3 else 0,
                 modifier = Modifier.weight(1f),
                 emptyText = if (lines.isEmpty()) "No visits in this month." else "No match.",
-                onRowClick = { idx -> onOpenPatient(shown[idx].patientId) }
+                onRowClick = { idx -> onEditVisit(shown[idx].visitId) },
+                onRowLongClick = { idx -> onOpenPatient(shown[idx].patientId) }
             )
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 10.dp),

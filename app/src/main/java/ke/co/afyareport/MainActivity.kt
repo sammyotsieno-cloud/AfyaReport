@@ -205,6 +205,7 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
             composable("book") {
                 DailyRegisterScreen(
                     repo = repo,
+                    onEditVisit = { id -> nav.navigate(visitRoute(id)) },
                     onBack = { nav.popBackStack() },
                     onOpenPatient = { id -> nav.navigate("patient/$id") },
                     onAdd = { nav.navigate(visitRoute(0L)) }

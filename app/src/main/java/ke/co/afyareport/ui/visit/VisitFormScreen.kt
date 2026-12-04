@@ -254,6 +254,7 @@ fun VisitFormScreen(
                 errors = emptyMap()
                 showComp = false
                 dismissed = emptySet()
+                prefs.lastDate()?.let { form.date = LocalDate.ofEpochDay(it) }
                 savedNote = "Saved $label" + if (wasEnrolled) " (revisit)" else " (new patient)"
                 finished = false
                 scroll.scrollTo(0)
