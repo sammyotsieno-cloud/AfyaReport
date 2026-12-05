@@ -11,17 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,9 +31,11 @@ import ke.co.afyareport.data.PatientEntity
 import ke.co.afyareport.data.RegisterEntryEntity
 import ke.co.afyareport.data.Repo
 import ke.co.afyareport.data.VisitEntity
+import ke.co.afyareport.data.VisitExtraEntity
 import ke.co.afyareport.data.giveNumber
 import ke.co.afyareport.data.parseValues
 import ke.co.afyareport.data.valuesToJson
+import ke.co.afyareport.domain.FieldKind
 import ke.co.afyareport.domain.FieldSpec
 import ke.co.afyareport.domain.Fields270
 import ke.co.afyareport.domain.KeyBook
@@ -46,7 +43,7 @@ import ke.co.afyareport.domain.Keys270
 import ke.co.afyareport.domain.lettersOf
 import ke.co.afyareport.domain.properName
 import ke.co.afyareport.domain.visitToEnrolment
-import ke.co.afyareport.ui.common.FieldForm
+import ke.co.afyareport.ui.common.EditCellDialog
 import ke.co.afyareport.ui.common.KeyBookCard
 import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.theme.AfyaTopBar
@@ -94,17 +91,21 @@ private val columns = listOf(
     GridColumn("Next visit\n(TCA)\nApp only", 84.dp, C, "+")
 )
 
-/** Which field each column edits. Serial Number and the TCA column are worked out, so they have none. */
+/** Which field each column edits. Serial Number is worked out, so it has none. */
 private val columnFields = listOf(
     null, "date", "patientNo", "name", "dob", "sex", "phone", "subCounty", "village", "landmark",
-    "supporter", "diagnosis", "yearOfDiagnosis", "complications", "treatment", "nhif", "remarks", null
+    "supporter", "diagnosis", "yearOfDiagnosis", "complications", "treatment", "nhif", "remarks", "tca"
 )
+
+private val tcaSpec = FieldSpec("tca", "Next visit (TCA, app only)", FieldKind.DATE)
 
 private class Line(
     val patient: PatientEntity,
     val cells: List<String>,
     val vals: Map<String, String>,
-    val day: LocalDate
+    val day: LocalDate,
+    val latestVisitId: Long?,
+    val tca: Long?
 )
 
 private fun dayOf(v: String?): LocalDate? = v?.toLongOrNull()?.let { LocalDate.ofEpochDay(it) }
@@ -140,7 +141,8 @@ private fun build(
             listOf(t("supporterContact"), t("supporterRelationship")).filter { it.isNotBlank() }.joinToString(" ")
         }
         val dob = dayOf(v["dob"])?.format(dobFmt) ?: r.p.age?.let { "~${it}y" }.orEmpty()
-        val next = latest[r.p.id]?.let { tcaByVisit[it.id] }?.let { LocalDate.ofEpochDay(it).format(dateFmt) }.orEmpty()
+        val lv = latest[r.p.id]
+        val tca = lv?.let { tcaByVisit[it.id] }
         Line(
             r.p,
             listOf(
@@ -161,10 +163,12 @@ private fun build(
                 Keys270.treatment.lettersOf(t("treatment")),
                 t("nhif"),
                 t("remarks"),
-                next
+                tca?.let { LocalDate.ofEpochDay(it).format(dateFmt) }.orEmpty()
             ),
             v,
-            r.day
+            r.day,
+            lv?.id,
+            tca
         )
     }
 }
@@ -173,6 +177,7 @@ private fun currentValue(line: Line, id: String): String = when (id) {
     "patientNo" -> line.patient.patientNo
     "name" -> line.patient.name
     "sex" -> line.patient.sex
+    "tca" -> line.tca?.toString().orEmpty()
     else -> line.vals[id].orEmpty()
 }
 
@@ -187,6 +192,12 @@ private suspend fun saveCell(context: Context, repo: Repo, line: Line, id: Strin
         }
         "name" -> { repo.dao.updatePatient(p.copy(name = properName(v))); return null }
         "sex" -> { repo.dao.updatePatient(p.copy(sex = v)); return null }
+        "tca" -> {
+            val visitId = line.latestVisitId ?: return "Add a visit for this patient first."
+            val dao = AppDatabase.get(context).extraDao()
+            if (v.isBlank()) dao.delete(visitId) else dao.put(VisitExtraEntity(visitId, v.toLongOrNull()))
+            return null
+        }
     }
     val vals = line.vals.toMutableMap()
     if (v.isBlank()) vals.remove(id) else vals[id] = v
@@ -196,22 +207,6 @@ private suspend fun saveCell(context: Context, repo: Repo, line: Line, id: Strin
     }
     AppDatabase.get(context).entryDao().put(RegisterEntryEntity("moh270", p.id, valuesToJson(vals)))
     return null
-}
-
-@Composable
-private fun EditCellDialog(spec: FieldSpec, initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    val values = remember { mutableStateMapOf<String, String>().also { if (initial.isNotEmpty()) it[spec.id] = initial } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(spec.label) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                FieldForm(fields = listOf(spec), values = values, required = emptySet(), errors = emptyMap())
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(values[spec.id].orEmpty().trim()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
 }
 
 @Composable
@@ -265,14 +260,15 @@ fun PermanentRegisterScreen(
     editing?.let { (r, c) ->
         val line = sorted.getOrNull(r)
         val id = columnFields.getOrNull(c)
-        val spec = Fields270.all.firstOrNull { it.id == id }
+        val spec = if (id == "tca") tcaSpec else Fields270.all.firstOrNull { it.id == id }
         if (line != null && id != null && spec != null) {
             EditCellDialog(
-                spec = spec,
-                initial = currentValue(line, id),
-                onSave = { v ->
+                title = spec.label,
+                specs = listOf(spec),
+                initial = mapOf(id to currentValue(line, id)),
+                onSave = { m ->
                     editing = null
-                    scope.launch { notice = saveCell(context, repo, line, id, v) }
+                    scope.launch { notice = saveCell(context, repo, line, id, m[id].orEmpty()) }
                 },
                 onDismiss = { editing = null }
             )
@@ -320,12 +316,12 @@ fun PermanentRegisterScreen(
                 modifier = Modifier.weight(1f),
                 emptyText = if (lines.isEmpty()) "No patients enrolled yet." else "No match.",
                 onCellClick = { r, c ->
-                    if (columnFields.getOrNull(c) == null) {
-                        notice = if (c == 0) "Serial Number is worked out from the enrolment date, so it cannot be edited."
-                        else "The next visit comes from the latest visit's TCA date. Change it in that visit."
-                    } else {
-                        notice = null
-                        editing = r to c
+                    val id = columnFields.getOrNull(c)
+                    when {
+                        id == null -> notice = "Serial Number is worked out from the enrolment date, so it cannot be edited."
+                        id == "tca" && sorted.getOrNull(r)?.latestVisitId == null ->
+                            notice = "Add a visit for this patient first. The TCA belongs to a visit."
+                        else -> { notice = null; editing = r to c }
                     }
                 },
                 onRowLongClick = { idx -> onOpenPatient(sorted[idx].patient.id) }

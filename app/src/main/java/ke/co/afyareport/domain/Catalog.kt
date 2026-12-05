@@ -5,6 +5,7 @@ package ke.co.afyareport.domain
  * 1. Every register and every report in the app is listed here, and screens only read these lists.
  * 2. Every register declares ALL the parameters of its book in [RegisterSpec.fields] (the daily register
  *    still uses FormField) and has a compulsory-fields route, so the clinician can choose what is a must.
+ * 3. Every register grid lets every column that is not worked out be edited by tapping its cell.
  * To add one: add an entry below, then add its screen and route in MainActivity.
  */
 

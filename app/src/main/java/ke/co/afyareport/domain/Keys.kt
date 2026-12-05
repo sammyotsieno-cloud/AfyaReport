@@ -29,7 +29,8 @@ object Keys {
 
     fun diagnosisFor(condition: String): List<Choice> = when (condition) {
         "HTN" -> diagnosis.filter { it.code == "e" || it.code == "f" }
-        "DM", "BOTH" -> diagnosis.filter { it.code in listOf("a", "b", "c", "d") }
+        "DM" -> diagnosis.filter { it.code in listOf("a", "b", "c", "d") }
+        "BOTH" -> diagnosis
         else -> diagnosis
     }
 

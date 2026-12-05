@@ -1,5 +1,6 @@
 package ke.co.afyareport.ui.book
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,12 +14,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,13 +32,19 @@ import ke.co.afyareport.data.AppDatabase
 import ke.co.afyareport.data.PatientEntity
 import ke.co.afyareport.data.Repo
 import ke.co.afyareport.data.VisitEntity
+import ke.co.afyareport.data.VisitExtraEntity
+import ke.co.afyareport.data.giveNumber
+import ke.co.afyareport.domain.FieldSpec
 import ke.co.afyareport.domain.KeyBook
 import ke.co.afyareport.domain.Keys
 import ke.co.afyareport.domain.asDate
 import ke.co.afyareport.domain.bmiOf
 import ke.co.afyareport.domain.labelOf
+import ke.co.afyareport.domain.properName
+import ke.co.afyareport.ui.common.EditCellDialog
 import ke.co.afyareport.ui.common.KeyBookCard
 import ke.co.afyareport.ui.common.MonthSelector
+import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.theme.AfyaTopBar
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.EyebrowStyle
@@ -47,6 +56,7 @@ import ke.co.afyareport.ui.theme.RegisterGrid
 import ke.co.afyareport.ui.theme.RegisterSort
 import ke.co.afyareport.ui.theme.SortButton
 import ke.co.afyareport.ui.theme.compareNumbers
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -87,6 +97,16 @@ private val columns = listOf(
     GridColumn("Active\nNHIF", 56.dp, C, "Z"),
     GridColumn("Remarks", 150.dp, L, "AA"),
     GridColumn("To come\nagain (TCA)\nApp only", 96.dp, C, "+")
+)
+
+/** The fields each column edits, in the same order as [columns]. BMI is worked out, so it has none. */
+private val columnEditors: List<List<String>?> = listOf(
+    listOf("date"), listOf("patientNo"), listOf("name"), listOf("age"), listOf("sex"), listOf("visitMark"),
+    listOf("weight"), listOf("height"), null, listOf("waist"), listOf("bpSys", "bpDia"),
+    listOf("condition", "status"), listOf("condition", "status"), listOf("condition", "status"),
+    listOf("rbs"), listOf("fbs"), listOf("hba1c"), listOf("diagnosis"), listOf("complications"), listOf("treatment"),
+    listOf("footScreened"), listOf("diabeticFoot"), listOf("footRisk"), listOf("footOutcome"),
+    listOf("tbScreened"), listOf("tbStatus"), listOf("nhif"), listOf("remarks"), listOf("tca")
 )
 
 private class Line(
@@ -179,6 +199,47 @@ private fun buildLines(
     }
 }
 
+private fun initialValues(ids: List<String>, column: Int, visit: VisitEntity, patient: PatientEntity?, tca: Map<Long, Long>): Map<String, String> =
+    ids.associateWith { id ->
+        when (id) {
+            "patientNo" -> patient?.patientNo.orEmpty()
+            "name" -> patient?.name.orEmpty()
+            "tca" -> tca[visit.id]?.toString().orEmpty()
+            "condition" -> visit.condition.ifBlank {
+                when (column) { 11 -> "HTN"; 12 -> "DM"; 13 -> "BOTH"; else -> "" }
+            }
+            else -> VisitCells.read(visit, id)
+        }
+    }
+
+private fun dialogTitle(ids: List<String>, specs: List<FieldSpec>): String = when {
+    "bpSys" in ids -> "Blood pressure (mmHg)"
+    "condition" in ids -> "Condition and status"
+    specs.size == 1 -> specs[0].label
+    else -> "Edit"
+}
+
+/** Saves what was edited in one tapped cell. Returns a message when something could not be saved. */
+private suspend fun saveVisitCells(context: Context, repo: Repo, visit: VisitEntity, edits: Map<String, String>): String? {
+    var v = visit
+    for ((id, x) in edits) {
+        when (id) {
+            "patientNo" -> {
+                val current = repo.dao.getPatient(v.patientId)?.patientNo.orEmpty()
+                if (x.isNotBlank() && x != current && !repo.giveNumber(v.patientId, x)) return "That number belongs to another patient."
+            }
+            "name" -> repo.dao.getPatient(v.patientId)?.let { repo.dao.updatePatient(it.copy(name = properName(x))) }
+            "tca" -> {
+                val dao = AppDatabase.get(context).extraDao()
+                if (x.isBlank()) dao.delete(v.id) else dao.put(VisitExtraEntity(v.id, x.toLongOrNull()))
+            }
+            else -> v = VisitCells.write(v, id, x)
+        }
+    }
+    if (v != visit) repo.dao.updateVisit(v.copy(updatedAt = System.currentTimeMillis()))
+    return null
+}
+
 @Composable
 fun DailyRegisterScreen(
     repo: Repo,
@@ -188,6 +249,7 @@ fun DailyRegisterScreen(
     onAdd: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val patients by repo.dao.observePatients().collectAsState(initial = emptyList())
     val visits by repo.dao.observeVisits().collectAsState(initial = emptyList())
     val extraFlow = remember { AppDatabase.get(context).extraDao().observeAll() }
@@ -199,6 +261,8 @@ fun DailyRegisterScreen(
     var showKey by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf(true) }
     var sort by remember { mutableStateOf(RegisterSort.DATE_DESC) }
+    var editing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(visits.isEmpty()) {
         if (!initialized && visits.isNotEmpty()) {
@@ -226,6 +290,29 @@ fun DailyRegisterScreen(
         }
     }
 
+    editing?.let { (r, c) ->
+        val line = sorted.getOrNull(r)
+        val ids = columnEditors.getOrNull(c)
+        val visit = line?.let { l -> visits.firstOrNull { it.id == l.visitId } }
+        if (visit != null && ids != null) {
+            val specs = ids.mapNotNull { VisitCells.spec(it, visit.condition) }
+            val patient = patients.firstOrNull { it.id == visit.patientId }
+            EditCellDialog(
+                title = dialogTitle(ids, specs),
+                specs = specs,
+                initial = initialValues(ids, c, visit, patient, tca),
+                onSave = { edits ->
+                    editing = null
+                    scope.launch { notice = saveVisitCells(context, repo, visit, edits) }
+                },
+                onDismiss = { editing = null },
+                extraAction = {
+                    TextButton(onClick = { editing = null; onEditVisit(visit.id) }) { Text("Open the full visit form") }
+                }
+            )
+        }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = { AfyaTopBar(title = "Daily register", onBack = onBack) }
@@ -245,6 +332,7 @@ fun DailyRegisterScreen(
                 SortButton(sort, { sort = it })
                 FilterChip(selected = pin, onClick = { pin = !pin }, label = { Text("Pin first columns") })
             }
+            notice?.let { Notice(it, warning = true) }
             MonthSelector(month = month, onChange = { month = it }, monthsWithData = months, label = null)
             OutlinedTextField(
                 value = query,
@@ -254,7 +342,7 @@ fun DailyRegisterScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                "Tap a row to edit the visit. Long press for the patient summary.",
+                "Tap a cell to edit it. Long press a row for the patient summary.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp)
@@ -266,7 +354,14 @@ fun DailyRegisterScreen(
                 frozen = if (pin) 3 else 0,
                 modifier = Modifier.weight(1f),
                 emptyText = if (lines.isEmpty()) "No visits in this month." else "No match.",
-                onRowClick = { idx -> onEditVisit(sorted[idx].visitId) },
+                onCellClick = { r, c ->
+                    if (columnEditors.getOrNull(c) == null) {
+                        notice = "BMI is worked out from weight and height, so it cannot be edited."
+                    } else {
+                        notice = null
+                        editing = r to c
+                    }
+                },
                 onRowLongClick = { idx -> onOpenPatient(sorted[idx].patientId) }
             )
             Row(

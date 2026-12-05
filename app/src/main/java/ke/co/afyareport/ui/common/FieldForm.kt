@@ -69,7 +69,7 @@ fun FieldForm(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    FieldKind.NUMBER -> NumberField(label, values[f.id].orEmpty(), { values[f.id] = it; onChange() }, error, decimal = false)
+                    FieldKind.NUMBER -> NumberField(label, values[f.id].orEmpty(), { values[f.id] = it; onChange() }, error, decimal = f.decimal)
                     FieldKind.DATE -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val shown = values[f.id]?.toLongOrNull()?.let { LocalDate.ofEpochDay(it).format(dayFormat) } ?: "not set"
                         OutlinedButton(onClick = { picking = f.id }, modifier = Modifier.fillMaxWidth()) { Text("$label: $shown") }
