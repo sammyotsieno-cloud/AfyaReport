@@ -33,6 +33,7 @@ import ke.co.afyareport.domain.DraftStore
 import ke.co.afyareport.domain.asDate
 import ke.co.afyareport.domain.dayFormat
 import ke.co.afyareport.domain.registerCatalog
+import ke.co.afyareport.domain.reportCatalog
 import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.ChipTone
@@ -143,9 +144,16 @@ fun HomeScreen(
                     )
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onAddVisit, modifier = Modifier.weight(1f)) { Text("Add a visit") }
-                    OutlinedButton(onClick = onReport, modifier = Modifier.weight(1f)) { Text("Monthly report") }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    registerCatalog.forEach { r ->
+                        val route = r.addRoute
+                        if (route != null) {
+                            Button(onClick = { onOpen(route) }, modifier = Modifier.fillMaxWidth()) { Text("${r.addLabel} (${r.moh})") }
+                        }
+                    }
+                    reportCatalog.forEach { t ->
+                        OutlinedButton(onClick = { onOpen(t.route) }, modifier = Modifier.fillMaxWidth()) { Text("${t.title} (${t.moh})") }
+                    }
                 }
 
                 if (visits.isNotEmpty() && System.currentTimeMillis() - lastBackup > weekMs) {
