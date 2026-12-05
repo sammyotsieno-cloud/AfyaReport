@@ -194,6 +194,26 @@ object VoiceParse {
         return null
     }
 
+    /** "one twenty over eighty", "one hundred and twenty over eighty", "one two zero over eight zero". */
+    fun bloodPressure(t: List<String>): String? {
+        val over = t.indexOfFirst { it == "over" || it == "by" }
+        if (over <= 0 || over >= t.size - 1) return null
+        val sys = bpPart(t.subList(0, over)) ?: return null
+        val dia = bpPart(t.subList(over + 1, t.size)) ?: return null
+        return if (sys in 60..300 && dia in 30..200) "$sys/$dia" else null
+    }
+
+    private fun bpPart(t: List<String>): Int? {
+        if (t.isEmpty()) return null
+        if (t.all { digitWords.containsKey(it) }) return wholeNumber(t)
+        val first = digitWords[t[0]]?.toIntOrNull()
+        if (t.size >= 2 && first != null && first in 1..2 && (tens.containsKey(t[1]) || teens.containsKey(t[1]))) {
+            val rest = cardinal(t.drop(1)) ?: return null
+            return first * 100 + rest
+        }
+        return cardinal(t)
+    }
+
     fun date(t: List<String>, today: LocalDate): LocalDate? {
         if ("today" in t) return today
         if ("yesterday" in t) return today.minusDays(1)
@@ -227,6 +247,7 @@ object VoiceParse {
     fun value(f: FieldSpec, t: List<String>, today: LocalDate): String? = when {
         f.id == "patientNo" -> code(t)
         f.id == "yearOfDiagnosis" -> yearOfDiagnosis(t)
+        f.id == "bp" -> bloodPressure(t)
         else -> when (f.kind) {
             FieldKind.NUMBER -> number(t)?.let { d -> if (d % 1.0 == 0.0) d.toInt().toString() else d.toString() }
             FieldKind.PHONE -> digits(t)
@@ -247,6 +268,7 @@ object VoiceParse {
     fun vocabulary(f: FieldSpec): List<String>? {
         val base: Collection<String> = when {
             f.id == "patientNo" -> digitWords.keys + ('a'..'z').map { it.toString() } + listOf("dash", "slash")
+            f.id == "bp" -> numberVocab + listOf("over", "by")
             f.id == "yearOfDiagnosis" -> numberVocab + units
             f.kind == FieldKind.NUMBER -> numberVocab
             f.kind == FieldKind.PHONE -> digitWords.keys + listOf("double", "triple", "plus")

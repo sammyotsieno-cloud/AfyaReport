@@ -76,6 +76,16 @@ fun SingleChoice(
     error: String? = null,
     showCode: Boolean = false
 ) {
+    if (showCode) {
+        KeyChips(
+            label = label,
+            options = choices.map { it.copy(letter = it.letter ?: it.code) },
+            selected = if (selected.isBlank()) emptySet() else setOf(selected),
+            onToggle = { code -> onSelect(if (selected == code) "" else code) },
+            error = error
+        )
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FieldLabel(label, error)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,6 +109,16 @@ fun MultiChoice(
     error: String? = null,
     showCode: Boolean = false
 ) {
+    if (showCode) {
+        KeyChips(
+            label = label,
+            options = choices.map { it.copy(letter = it.letter ?: it.code) },
+            selected = selected.toSet(),
+            onToggle = onToggle,
+            error = error
+        )
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FieldLabel(label, error)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -214,6 +214,7 @@ private fun initialValues(ids: List<String>, column: Int, visit: VisitEntity, pa
 
 private fun dialogTitle(ids: List<String>, specs: List<FieldSpec>): String = when {
     "bpSys" in ids -> "Blood pressure (mmHg)"
+    "diagnosisDm" in ids -> "Diagnosis (Key 3)"
     "condition" in ids -> "Condition and status"
     specs.size == 1 -> specs[0].label
     else -> "Edit"
@@ -295,12 +296,13 @@ fun DailyRegisterScreen(
         val ids = columnEditors.getOrNull(c)
         val visit = line?.let { l -> visits.firstOrNull { it.id == l.visitId } }
         if (visit != null && ids != null) {
-            val specs = ids.mapNotNull { VisitCells.spec(it, visit.condition) }
+            val shownIds = if (ids == listOf("diagnosis") && visit.condition != "DM" && visit.condition != "HTN") listOf("diagnosisDm", "diagnosisHtn") else ids
+            val specs = shownIds.mapNotNull { VisitCells.spec(it, visit.condition) }
             val patient = patients.firstOrNull { it.id == visit.patientId }
             EditCellDialog(
-                title = dialogTitle(ids, specs),
+                title = dialogTitle(shownIds, specs),
                 specs = specs,
-                initial = initialValues(ids, c, visit, patient, tca),
+                initial = initialValues(shownIds, c, visit, patient, tca),
                 onSave = { edits ->
                     editing = null
                     scope.launch { notice = saveVisitCells(context, repo, visit, edits) }

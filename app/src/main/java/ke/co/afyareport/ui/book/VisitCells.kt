@@ -2,6 +2,7 @@ package ke.co.afyareport.ui.book
 
 import ke.co.afyareport.data.VisitEntity
 import ke.co.afyareport.domain.Choice
+import ke.co.afyareport.domain.Dx
 import ke.co.afyareport.domain.FieldKind
 import ke.co.afyareport.domain.FieldSpec
 import ke.co.afyareport.domain.Keys
@@ -42,6 +43,8 @@ internal object VisitCells {
         "fbs" -> FieldSpec("fbs", "FBS (mmol/L)", FieldKind.NUMBER, decimal = true)
         "hba1c" -> FieldSpec("hba1c", "HbA1c (%)", FieldKind.NUMBER, decimal = true)
         "diagnosis" -> FieldSpec("diagnosis", "Diagnosis (Key 3)", FieldKind.CHOICE, choices = lettered(Keys.diagnosisFor(condition)))
+        "diagnosisDm" -> FieldSpec("diagnosisDm", "Diagnosis (Key 3): diabetes, one only", FieldKind.CHOICE, choices = lettered(Dx.dmChoices))
+        "diagnosisHtn" -> FieldSpec("diagnosisHtn", "Diagnosis (Key 3): hypertension, one only", FieldKind.CHOICE, choices = lettered(Dx.htnChoices))
         "complications" -> FieldSpec("complications", "Complications / Comorbidities (Key 4)", FieldKind.MULTI, choices = complicationOptions)
         "treatment" -> FieldSpec("treatment", "Treatment (Key 5)", FieldKind.MULTI, choices = lettered(Keys.treatment))
         "footScreened" -> FieldSpec("footScreened", "Diabetic foot screening (Y/N)", FieldKind.YESNO)
@@ -72,6 +75,8 @@ internal object VisitCells {
         "fbs" -> num(v.fbs)
         "hba1c" -> num(v.hba1c)
         "diagnosis" -> v.diagnosis
+        "diagnosisDm" -> Dx.dmPart(v.diagnosis)
+        "diagnosisHtn" -> Dx.htnPart(v.diagnosis)
         "complications" -> v.complications
         "treatment" -> v.treatment
         "footScreened" -> v.footScreened
@@ -97,13 +102,15 @@ internal object VisitCells {
         "bpDia" -> v.copy(bpDia = x.toIntOrNull())
         "condition" -> {
             val n = v.copy(condition = x)
-            if (n.diagnosis.isNotBlank() && x.isNotBlank() && n.diagnosis !in Keys.diagnosisFor(x).map { it.code }) n.copy(diagnosis = "") else n
+            if (x.isNotBlank()) n.copy(diagnosis = Dx.fit(x, n.diagnosis)) else n
         }
         "status" -> v.copy(status = x)
         "rbs" -> v.copy(rbs = x.toDoubleOrNull())
         "fbs" -> v.copy(fbs = x.toDoubleOrNull())
         "hba1c" -> v.copy(hba1c = x.toDoubleOrNull())
-        "diagnosis" -> v.copy(diagnosis = x)
+        "diagnosis" -> v.copy(diagnosis = Dx.fit(v.condition, x))
+        "diagnosisDm" -> v.copy(diagnosis = Dx.join(x, Dx.htnPart(v.diagnosis)))
+        "diagnosisHtn" -> v.copy(diagnosis = Dx.join(Dx.dmPart(v.diagnosis), x))
         "complications" -> v.copy(complications = x)
         "treatment" -> v.copy(treatment = x)
         "footScreened" -> v.copy(footScreened = x)

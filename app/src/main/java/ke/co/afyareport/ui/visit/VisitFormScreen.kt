@@ -78,6 +78,9 @@ import ke.co.afyareport.ui.common.SuggestionPanel
 import ke.co.afyareport.ui.theme.AfyaTopBar
 import ke.co.afyareport.ui.theme.Button
 import ke.co.afyareport.ui.theme.OutlinedButton
+import ke.co.afyareport.domain.Dx
+import ke.co.afyareport.ui.voice.VoiceBar
+import ke.co.afyareport.ui.voice.rememberVoiceController
 import ke.co.afyareport.data.AppDatabase
 import ke.co.afyareport.data.VisitExtraEntity
 import ke.co.afyareport.domain.Choice
@@ -128,6 +131,7 @@ fun VisitFormScreen(
     var linkedId by remember { mutableStateOf<Long?>(null) }
     var tcaDay by remember { mutableStateOf<Long?>(null) }
     var pickTca by remember { mutableStateOf(false) }
+    val voice = rememberVoiceController(remember { visitVoiceFields(form) { visitNoTouched = true } })
     val extraDao = remember { AppDatabase.get(afyaCtx).extraDao() }
 
     LaunchedEffect(entryId) {
@@ -222,7 +226,16 @@ fun VisitFormScreen(
 
     fun save(addNext: Boolean, force: Boolean = false) {
         if (saving || finished) return
-        val found = form.validate(required).filterKeys { it != FormField.PATIENT_NO || FormField.PATIENT_NO in required }
+        val found = form.validate(required)
+            .filterKeys { it != FormField.PATIENT_NO || FormField.PATIENT_NO in required }
+            .toMutableMap()
+            .also { m ->
+                if (FormField.DIAGNOSIS in required && form.condition == "BOTH" &&
+                    (Dx.dmPart(form.diagnosis).isEmpty() || Dx.htnPart(form.diagnosis).isEmpty())
+                ) {
+                    m[FormField.DIAGNOSIS] = "Pick one diabetes diagnosis and one hypertension diagnosis."
+                }
+            }
         errors = found
         if (found.isNotEmpty()) {
             scope.launch { scroll.animateScrollTo(0) }
@@ -317,6 +330,7 @@ fun VisitFormScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             Column {
+                VoiceBar(voice)
                 val top = suggestions.firstOrNull()
                 if (top != null && existing == null) {
                     Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
@@ -530,7 +544,7 @@ fun VisitFormScreen(
                 "Hypertension, diabetes or both" + star(FormField.CONDITION), Keys.condition, form.condition,
                 { c ->
                     form.condition = c
-                    if (form.diagnosis !in Keys.diagnosisFor(c).map { it.code }) form.diagnosis = ""
+                    form.diagnosis = Dx.fit(c, form.diagnosis)
                 },
                 errors[FormField.CONDITION]
             )
@@ -550,9 +564,9 @@ fun VisitFormScreen(
                 }
             }
             NumberField("HbA1c (%)" + star(FormField.HBA1C), form.hba1c, { form.hba1c = it }, errors[FormField.HBA1C])
-            SingleChoice(
-                "Diagnosis" + star(FormField.DIAGNOSIS), Keys.diagnosisFor(form.condition), form.diagnosis,
-                { form.diagnosis = it }, errors[FormField.DIAGNOSIS], showCode = true
+            DiagnosisPicker(
+                "Diagnosis (Key 3)" + star(FormField.DIAGNOSIS), form.condition, form.diagnosis,
+                { form.diagnosis = it }, errors[FormField.DIAGNOSIS]
             )
 
 
@@ -600,10 +614,10 @@ fun VisitFormScreen(
                 }
                 SingleChoice(
                     "Foot risk (Key 6)" + star(FormField.FOOT_RISK), Keys.footRisk, form.footRisk,
-                    { form.footRisk = it }, errors[FormField.FOOT_RISK]
+                    { form.footRisk = it }, errors[FormField.FOOT_RISK], showCode = true
                 )
                 if (form.footRisk == "B") {
-                    MultiChoice("Which apply", Keys.footRiskFactors, form.footFactors, { toggle(form.footFactors, it) })
+                    MultiChoice("Which apply", Keys.footRiskFactors, form.footFactors, { toggle(form.footFactors, it) }, showCode = true)
                 }
                 if (form.diabeticFoot == "NEW" || form.diabeticFoot == "KNOWN") {
                     SingleChoice("Footcare outcome (Key 7)", Keys.footOutcome, form.footOutcome, { form.footOutcome = it }, showCode = true)

@@ -56,7 +56,12 @@ import java.time.LocalDate
  * One thing that can be dictated: what kind of value it is, how to read it and how to write it.
  * Any form in the app can offer voice entry by handing over a list of these.
  */
-class VoiceField(val spec: FieldSpec, val get: () -> String, val set: (String) -> Unit)
+class VoiceField(
+    val spec: FieldSpec,
+    val get: () -> String,
+    val set: (String) -> Unit,
+    val enabled: () -> Boolean = { true }
+)
 
 private fun setOrRemove(values: SnapshotStateMap<String, String>, id: String, v: String) {
     if (v.isEmpty()) values.remove(id) else values[id] = v
@@ -172,7 +177,7 @@ class VoiceController(
             message = "Install the voice engine first."
             return
         }
-        val firstEmpty = fields.indexOfFirst { it.get().isBlank() }
+        val firstEmpty = fields.indexOfFirst { it.enabled() && it.get().isBlank() }
         index = if (firstEmpty < 0) 0 else firstEmpty
         notice = ""
         if (VoiceEngine.isReady()) {
@@ -300,11 +305,15 @@ class VoiceController(
     fun advance() {
         handler.removeCallbacks(commit)
         pending = ""
-        if (index + 1 >= fields.size) finish() else { index++; listen() }
+        var next = index + 1
+        while (next < fields.size && !fields[next].enabled()) next++
+        if (next >= fields.size) finish() else { index = next; listen() }
     }
 
     fun back() {
-        if (index > 0) index--
+        var prev = index - 1
+        while (prev > 0 && !fields[prev].enabled()) prev--
+        if (prev >= 0) index = prev
         listen()
     }
 
