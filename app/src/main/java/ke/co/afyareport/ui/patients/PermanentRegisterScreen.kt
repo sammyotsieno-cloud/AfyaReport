@@ -44,6 +44,8 @@ import ke.co.afyareport.domain.lettersOf
 import ke.co.afyareport.domain.properName
 import ke.co.afyareport.domain.visitToEnrolment
 import ke.co.afyareport.ui.common.EditCellDialog
+import ke.co.afyareport.ui.common.rememberRegisterPdfExport
+import ke.co.afyareport.ui.report.RegisterPdfSpec
 import ke.co.afyareport.ui.common.KeyBookCard
 import ke.co.afyareport.ui.common.Notice
 import ke.co.afyareport.ui.theme.AfyaTopBar
@@ -257,6 +259,18 @@ fun PermanentRegisterScreen(
         }
     }
 
+    val exportPdf = rememberRegisterPdfExport { notice = it }
+    val pdfSpec = RegisterPdfSpec(
+        moh = "MOH 270",
+        title = "Diabetes & Hypertension Comprehensive Care Center - Permanent Register (MOH 270)",
+        subtitle = sorted.size.toString() + " patients - printed in " + sort.label.lowercase(),
+        columns = columns,
+        frozen = 4,
+        rows = sorted.map { it.cells },
+        fileName = "MOH270-${LocalDate.now()}.pdf",
+        keys = KeyBook.moh270
+    )
+
     editing?.let { (r, c) ->
         val line = sorted.getOrNull(r)
         val id = columnFields.getOrNull(c)
@@ -333,6 +347,7 @@ fun PermanentRegisterScreen(
                 OutlinedButton(onClick = { showKey = !showKey }, modifier = Modifier.weight(1f)) {
                     Text(if (showKey) "Hide key" else "Show key")
                 }
+                OutlinedButton(onClick = { exportPdf(pdfSpec) }, modifier = Modifier.weight(1f)) { Text("Export PDF") }
                 Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Enrol a patient") }
             }
             if (showKey) KeyBookCard(KeyBook.moh270, Modifier.padding(bottom = 10.dp))

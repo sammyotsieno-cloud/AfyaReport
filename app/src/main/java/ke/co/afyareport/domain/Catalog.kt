@@ -6,6 +6,7 @@ package ke.co.afyareport.domain
  * 2. Every register declares ALL the parameters of its book in [RegisterSpec.fields] (the daily register
  *    still uses FormField) and has a compulsory-fields route, so the clinician can choose what is a must.
  * 3. Every register grid lets every column that is not worked out be edited by tapping its cell.
+ * 4. Every register builds a RegisterPdfSpec so it can be exported to PDF.
  * To add one: add an entry below, then add its screen and route in MainActivity.
  */
 

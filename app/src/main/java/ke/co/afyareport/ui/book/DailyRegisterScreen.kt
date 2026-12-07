@@ -42,6 +42,8 @@ import ke.co.afyareport.domain.bmiOf
 import ke.co.afyareport.domain.labelOf
 import ke.co.afyareport.domain.properName
 import ke.co.afyareport.ui.common.EditCellDialog
+import ke.co.afyareport.ui.common.rememberRegisterPdfExport
+import ke.co.afyareport.ui.report.RegisterPdfSpec
 import ke.co.afyareport.ui.common.KeyBookCard
 import ke.co.afyareport.ui.common.MonthSelector
 import ke.co.afyareport.ui.common.Notice
@@ -291,6 +293,19 @@ fun DailyRegisterScreen(
         }
     }
 
+    val exportPdf = rememberRegisterPdfExport { notice = it }
+    val pdfSpec = RegisterPdfSpec(
+        moh = "MOH 222",
+        title = "Diabetes and Hypertension Comprehensive Care - Daily Activity Register (MOH 222)",
+        subtitle = month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) + " " + month.year +
+            " - " + sorted.size + " visits",
+        columns = columns,
+        frozen = 3,
+        rows = sorted.map { it.cells },
+        fileName = "MOH222-$month.pdf",
+        keys = KeyBook.moh222
+    )
+
     editing?.let { (r, c) ->
         val line = sorted.getOrNull(r)
         val ids = columnEditors.getOrNull(c)
@@ -373,6 +388,7 @@ fun DailyRegisterScreen(
                 OutlinedButton(onClick = { showKey = !showKey }, modifier = Modifier.weight(1f)) {
                     Text(if (showKey) "Hide key" else "Show key")
                 }
+                OutlinedButton(onClick = { exportPdf(pdfSpec) }, modifier = Modifier.weight(1f)) { Text("Export PDF") }
                 Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add a visit") }
             }
             if (showKey) KeyBookCard(KeyBook.moh222, Modifier.padding(bottom = 10.dp))
