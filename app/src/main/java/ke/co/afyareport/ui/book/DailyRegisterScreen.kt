@@ -42,6 +42,7 @@ import ke.co.afyareport.domain.bmiOf
 import ke.co.afyareport.domain.labelOf
 import ke.co.afyareport.domain.properName
 import ke.co.afyareport.ui.common.EditCellDialog
+import ke.co.afyareport.ui.common.RegisterLayout
 import ke.co.afyareport.ui.common.rememberRegisterPdfExport
 import ke.co.afyareport.ui.report.RegisterPdfSpec
 import ke.co.afyareport.ui.common.KeyBookCard
@@ -334,64 +335,64 @@ fun DailyRegisterScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = { AfyaTopBar(title = "Daily register", onBack = onBack) }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
-            Text(
-                "MOH 222 - ${lines.size} VISITS" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
-                style = EyebrowStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SortButton(sort, { sort = it })
-                FilterChip(selected = pin, onClick = { pin = !pin }, label = { Text("Pin first columns") })
-            }
-            notice?.let { Notice(it, warning = true) }
-            MonthSelector(month = month, onChange = { month = it }, monthsWithData = months, label = null)
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Search by name or patient number") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                "Tap a cell to edit it. Long press a row for the patient summary.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            RegisterGrid(
-                columns = columns,
-                rows = sorted.map { it.cells },
-                frozen = if (pin) 3 else 0,
-                modifier = Modifier.weight(1f),
-                emptyText = if (lines.isEmpty()) "No visits in this month." else "No match.",
-                onCellClick = { r, c ->
-                    if (columnEditors.getOrNull(c) == null) {
-                        notice = "BMI is worked out from weight and height, so it cannot be edited."
-                    } else {
-                        notice = null
-                        editing = r to c
-                    }
-                },
-                onRowLongClick = { idx -> onOpenPatient(sorted[idx].patientId) }
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(onClick = { showKey = !showKey }, modifier = Modifier.weight(1f)) {
-                    Text(if (showKey) "Hide key" else "Show key")
+        RegisterLayout(
+            eyebrow = "MOH 222 - ${lines.size} VISITS" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
+            notice = notice,
+            tools = {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SortButton(sort, { sort = it })
+                    FilterChip(selected = pin, onClick = { pin = !pin }, label = { Text("Pin first columns") })
                 }
-                OutlinedButton(onClick = { exportPdf(pdfSpec) }, modifier = Modifier.weight(1f)) { Text("Export PDF") }
-                Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add a visit") }
+                MonthSelector(month = month, onChange = { month = it }, monthsWithData = months, label = null)
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search by name or patient number") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Tap a cell to edit it. Long press a row for the patient summary.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            actions = {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = { showKey = !showKey }, modifier = Modifier.weight(1f)) {
+                        Text(if (showKey) "Hide key" else "Show key")
+                    }
+                    OutlinedButton(onClick = { exportPdf(pdfSpec) }, modifier = Modifier.weight(1f)) { Text("Export PDF") }
+                    Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add a visit") }
+                }
+                if (showKey) KeyBookCard(KeyBook.moh222, Modifier.padding(bottom = 10.dp))
+            },
+            grid = { gridModifier ->
+                RegisterGrid(
+                    columns = columns,
+                    rows = sorted.map { it.cells },
+                    frozen = if (pin) 3 else 0,
+                    modifier = gridModifier,
+                    emptyText = if (lines.isEmpty()) "No visits in this month." else "No match.",
+                    onCellClick = { r, c ->
+                        if (columnEditors.getOrNull(c) == null) {
+                            notice = "BMI is worked out from weight and height, so it cannot be edited."
+                        } else {
+                            notice = null
+                            editing = r to c
+                        }
+                    },
+                    onRowLongClick = { idx -> onOpenPatient(sorted[idx].patientId) }
+                )
             }
-            if (showKey) KeyBookCard(KeyBook.moh222, Modifier.padding(bottom = 10.dp))
-        }
+        )
     }
 }

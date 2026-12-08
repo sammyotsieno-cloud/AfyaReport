@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -37,6 +38,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import ke.co.afyareport.domain.FieldKind
@@ -355,22 +358,32 @@ fun rememberVoiceController(fields: List<VoiceField>): VoiceController {
 
 /** The Dictate bar. Put it in any Scaffold's bottomBar. */
 @Composable
-fun VoiceBar(c: VoiceController) {
+fun VoiceBar(c: VoiceController, bottomInset: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s = MaterialTheme.colorScheme
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val hidden = WindowInsets.isImeVisible && !c.active
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) c.start(scope)
     }
     fun begin() {
+        keyboard?.hide()
+        focus.clearFocus()
         val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (ok) c.start(scope) else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
+    if (hidden) return
     Surface(color = s.surfaceContainerLowest, shadowElevation = 8.dp) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        if (bottomInset) WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom else WindowInsetsSides.Horizontal
+                    )
+                )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {

@@ -121,11 +121,12 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
     val route = backStack?.destination?.route
     val selected = tabOf[route]
     val scheme = MaterialTheme.colorScheme
+    val compactHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (selected != null) {
+            if (selected != null && !(compactHeight && route in setOf("book", "patients"))) {
                 IndexTabBar(
                     tabs = tabs.map { IndexTab(it.route, it.label, it.icon) },
                     current = selected,

@@ -330,7 +330,7 @@ fun VisitFormScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             Column {
-                VoiceBar(voice)
+                VoiceBar(voice, bottomInset = false)
                 val top = suggestions.firstOrNull()
                 if (top != null && existing == null) {
                     Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
