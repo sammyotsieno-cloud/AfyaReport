@@ -5,43 +5,60 @@ import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.zip.ZipInputStream
 
 /**
  * The voice engine's model. Raise VERSION (and change URL) only when the engine itself changes;
  * app updates leave the downloaded engine alone.
  */
 object EngineConfig {
-    const val VERSION = 1
-    const val URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+    const val VERSION = 2
+    const val URL = "https://huggingface.co/Sammykwena/whisper_tflite_models/resolve/main/whisper-base.TOP_WORLD.tflite"
+    const val MIN_BYTES = 50_000_000L
 }
 
 object EngineStore {
-    private fun root(c: Context) = File(c.filesDir, "engine")
-    fun modelDir(c: Context) = File(root(c), "model")
+    private fun root(c: Context) = File(c.filesDir, "engine-whisper")
+    fun modelFile(c: Context) = File(root(c), "model.tflite")
+    fun vocabFile(c: Context) = File(root(c), "vocab.bin")
     private fun versionFile(c: Context) = File(root(c), "version.txt")
 
     fun installedVersion(c: Context): Int = runCatching { versionFile(c).readText().trim().toInt() }.getOrDefault(0)
-    fun isInstalled(c: Context): Boolean = modelDir(c).isDirectory && installedVersion(c) > 0
 
-    /** True when the installed engine is the version this app expects. Also adopts the model from an earlier app version. */
+    /** True when the installed engine is the version this app expects. Also removes the old speech engine's files. */
     fun isCurrent(c: Context): Boolean {
-        if (!isInstalled(c)) migrateLegacy(c)
-        return isInstalled(c) && installedVersion(c) >= EngineConfig.VERSION
+        listOf("engine", "vosk-model").forEach { n ->
+            val f = File(c.filesDir, n)
+            if (f.exists()) runCatching { f.deleteRecursively() }
+        }
+        val ok = modelFile(c).length() >= EngineConfig.MIN_BYTES && installedVersion(c) >= EngineConfig.VERSION
+        if (ok) runCatching { ensureVocab(c) }
+        return ok && vocabFile(c).exists()
     }
 
-    private fun migrateLegacy(c: Context) {
-        val old = File(c.filesDir, "vosk-model")
-        if (File(old, ".complete").exists()) {
-            root(c).mkdirs()
-            modelDir(c).deleteRecursively()
-            if (old.renameTo(modelDir(c))) versionFile(c).writeText("1")
+    /** The small vocabulary file ships inside the app and is copied next to the model. */
+    private fun ensureVocab(c: Context) {
+        val v = vocabFile(c)
+        if (v.exists() && v.length() > 100_000) return
+        root(c).mkdirs()
+        c.assets.open("filters_vocab_multilingual.bin").use { input -> v.outputStream().use { input.copyTo(it) } }
+    }
+
+    private fun finish(c: Context, part: File) {
+        if (part.length() < EngineConfig.MIN_BYTES) {
+            part.delete()
+            error("That is too small to be the Whisper base model.")
         }
+        modelFile(c).delete()
+        if (!part.renameTo(modelFile(c))) error("The engine could not be saved.")
+        ensureVocab(c)
+        versionFile(c).writeText(EngineConfig.VERSION.toString())
     }
 
     /** Downloads the engine once. Call off the main thread. [onProgress] gets 0 to 100. */
     fun download(c: Context, onProgress: (Int) -> Unit) {
-        val tmp = File(c.cacheDir, "engine.zip")
+        root(c).mkdirs()
+        val part = File(root(c), "model.part")
+        part.delete()
         val conn = URL(EngineConfig.URL).openConnection() as HttpURLConnection
         conn.connectTimeout = 20000
         conn.readTimeout = 30000
@@ -49,7 +66,7 @@ object EngineStore {
             if (conn.responseCode != 200) error("The download failed (code ${conn.responseCode}).")
             val total = conn.contentLengthLong
             conn.inputStream.use { input ->
-                tmp.outputStream().use { out ->
+                part.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
                     var done = 0L
                     var last = -1
@@ -68,39 +85,15 @@ object EngineStore {
         } finally {
             conn.disconnect()
         }
-        try {
-            tmp.inputStream().use { install(c, it) }
-        } finally {
-            tmp.delete()
-        }
+        finish(c, part)
     }
 
-    /** Unpacks a Vosk model zip (from a download or a file the user picked) and records its version. */
-    fun install(c: Context, zip: InputStream) {
-        val root = root(c)
-        val staging = File(root, "staging")
-        staging.deleteRecursively()
-        staging.mkdirs()
-        val stagePath = staging.canonicalPath + File.separator
-        ZipInputStream(zip.buffered()).use { z ->
-            var e = z.nextEntry
-            while (e != null) {
-                val out = File(staging, e.name)
-                require(out.canonicalPath.startsWith(stagePath)) { "That file is not a safe model zip." }
-                if (e.isDirectory) out.mkdirs() else {
-                    out.parentFile?.mkdirs()
-                    out.outputStream().use { z.copyTo(it) }
-                }
-                z.closeEntry()
-                e = z.nextEntry
-            }
-        }
-        val modelRoot = staging.walkTopDown().firstOrNull { it.isDirectory && File(it, "conf").isDirectory && File(it, "am").isDirectory }
-            ?: error("That file is not a Vosk model.")
-        modelDir(c).deleteRecursively()
-        root.mkdirs()
-        if (!modelRoot.renameTo(modelDir(c))) error("The engine could not be saved.")
-        staging.deleteRecursively()
-        versionFile(c).writeText(EngineConfig.VERSION.toString())
+    /** Installs the model from a file the user picked. */
+    fun install(c: Context, input: InputStream) {
+        root(c).mkdirs()
+        val part = File(root(c), "model.part")
+        part.delete()
+        input.use { i -> part.outputStream().use { o -> i.copyTo(o) } }
+        finish(c, part)
     }
 }

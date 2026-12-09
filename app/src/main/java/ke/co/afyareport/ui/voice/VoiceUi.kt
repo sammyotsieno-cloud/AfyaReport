@@ -76,7 +76,7 @@ fun List<FieldSpec>.asVoiceFields(values: SnapshotStateMap<String, String>): Lis
 
 class VoicePrefs(context: Context) {
     private val sp = context.getSharedPreferences("afyareport_voice", Context.MODE_PRIVATE)
-    fun settleMs(): Int = sp.getInt("settle_ms", 2000)
+    fun settleMs(): Int = sp.getInt("settle_ms", 1000)
     fun limited(): Boolean = sp.getBoolean("limited_words", true)
     fun setLimited(v: Boolean) {
         sp.edit().putBoolean("limited_words", v).apply()
@@ -100,9 +100,11 @@ class VoiceController(
         private set
     var heard by mutableStateOf("")
         private set
-    var message by mutableStateOf(if (EngineStore.isCurrent(appContext)) "" else "The voice engine (about 40 MB) is downloaded once and kept when you update the app.")
+    var message by mutableStateOf(if (EngineStore.isCurrent(appContext)) "" else "The voice engine (about 110 MB) is downloaded once and kept when you update the app.")
         private set
     var notice by mutableStateOf("")
+        private set
+    var timing by mutableStateOf("")
         private set
     var settleMs by mutableIntStateOf(prefs.settleMs())
         private set
@@ -117,7 +119,7 @@ class VoiceController(
     private val commit = Runnable { commitNow() }
     private var pending = ""
     private val history = ArrayDeque<Pair<Int, String>>()
-    private val pauseSteps = listOf(1000 to "Short", 2000 to "Normal", 3500 to "Long", 0 to "Manual")
+    private val pauseSteps = listOf(400 to "Short", 1000 to "Normal", 2000 to "Long", 0 to "Manual")
 
     val current: VoiceField? get() = fields.getOrNull(index)
     val total: Int get() = fields.size
@@ -239,6 +241,9 @@ class VoiceController(
             override fun onFinal(text: String) {
                 received(text)
             }
+            override fun onTiming(ms: Long) {
+                timing = "Transcribed in ${"%.1f".format(ms / 1000.0)} s"
+            }
             override fun onFailure(message: String) {
                 this@VoiceController.message = message
                 active = false
@@ -249,7 +254,13 @@ class VoiceController(
     /** Called each time the engine decides you have finished a phrase. Nothing is committed until you stay quiet long enough. */
     private fun received(text: String) {
         val t = VoiceParse.tokens(text)
-        if (t.isEmpty()) return
+        if (t.isEmpty()) {
+            if (pending.isNotBlank() && settleMs > 0) {
+                handler.removeCallbacks(commit)
+                handler.postDelayed(commit, settleMs.toLong())
+            }
+            return
+        }
         when (VoiceParse.command(t)) {
             null -> {
                 pending = (pending + " " + t.joinToString(" ")).trim()
@@ -407,7 +418,7 @@ fun VoiceBar(c: VoiceController, bottomInset: Boolean = true) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("FIELD ${c.index + 1} OF ${c.total}", style = EyebrowStyle, color = s.onSurfaceVariant)
                     Row {
-                        TextButton(onClick = { c.toggleLimited() }) { Text("Words: ${if (c.limited) "Limited" else "Free"}") }
+                        
                         TextButton(onClick = { c.cyclePause() }) { Text("Pause: ${c.pauseLabel}") }
                     }
                 }
@@ -415,6 +426,7 @@ fun VoiceBar(c: VoiceController, bottomInset: Boolean = true) {
                 Text(c.message, style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 Text(c.heard.ifBlank { "..." }, style = HandStyle, color = s.secondary)
                 if (c.notice.isNotBlank()) Text(c.notice, style = MaterialTheme.typography.bodySmall, color = s.primary)
+                if (c.timing.isNotBlank()) Text(c.timing, style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.back() }, modifier = Modifier.weight(1f)) { Text("Back") }
                     OutlinedButton(onClick = { c.undo() }, modifier = Modifier.weight(1f)) { Text("Undo") }

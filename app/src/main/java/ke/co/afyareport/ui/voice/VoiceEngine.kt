@@ -1,26 +1,42 @@
 package ke.co.afyareport.ui.voice
 
+import android.annotation.SuppressLint
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
-import org.vosk.Model
-import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import ke.co.afyareport.whisper.WhisperModel
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
 
-/** Offline speech engine (Vosk). The model lives in app storage, outside the app package. Nothing leaves the phone. */
+/**
+ * Offline speech engine: Whisper (TFLite), the same engine as WhisperGhost. It listens, finds each phrase by the
+ * silence after it, and transcribes the phrase while it carries on listening. Nothing leaves the phone.
+ */
 object VoiceEngine {
-    private const val SAMPLE_RATE = 16000.0f
+    private const val RATE = 16000
+    private const val FRAME = 320            // 20 ms
+    private const val END_FRAMES = 45        // 0.9 s of quiet ends a phrase
+    private const val MAX_SECONDS = 20
+    private const val ENGLISH = 50259
 
-    private var model: Model? = null
-    private var service: SpeechService? = null
-    private var recognizer: Recognizer? = null
+    private var model: WhisperModel? = null
     private var generation = 0
+    private var recorder: Thread? = null
+    private var noise = 0.008f
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val junk = setOf("thank you", "thank you for watching", "thanks for watching", "you", "bye")
 
     interface Listener {
         fun onPartial(text: String)
         fun onFinal(text: String)
         fun onFailure(message: String)
+        fun onTiming(ms: Long) {}
     }
 
     fun isReady(): Boolean = model != null
@@ -30,22 +46,37 @@ object VoiceEngine {
     fun load(context: Context) {
         if (model != null) return
         if (!EngineStore.isCurrent(context)) error("The voice engine is not installed.")
-        model = Model(EngineStore.modelDir(context).absolutePath)
+        val m = WhisperModel()
+        m.load(EngineStore.modelFile(context).absolutePath, EngineStore.vocabFile(context).absolutePath)
+        model = m
     }
 
-    /** Forgets the loaded model, for example after a new engine is installed. */
     @Synchronized
     fun unload() {
         stop()
-        model?.let { m -> runCatching { m.close() } }
+        model?.close()
         model = null
     }
 
-    private fun field(json: String?, key: String): String =
-        json?.let { runCatching { JSONObject(it).optString(key) }.getOrNull() }.orEmpty()
+    private fun clean(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty()) return ""
+        if (Regex("^[\\[(].*[\\])]$").matches(t)) return ""
+        val key = t.lowercase().replace(Regex("[^a-z ]"), "").trim()
+        return if (key in junk) "" else t
+    }
 
-    /** Starts listening. [vocabulary] limits what can be heard; null means anything. */
-    fun listen(vocabulary: List<String>?, listener: Listener) {
+    private fun toFloats(samples: ShortArray): FloatArray {
+        val out = FloatArray(samples.size) { samples[it] / 32768f }
+        var peak = 0f
+        for (v in out) if (abs(v) > peak) peak = abs(v)
+        if (peak > 0f) for (i in out.indices) out[i] /= peak
+        return out
+    }
+
+    /** Starts listening. [vocabulary] is not used by Whisper, which hears anything. */
+    @SuppressLint("MissingPermission")
+    fun listen(@Suppress("UNUSED_PARAMETER") vocabulary: List<String>?, listener: Listener) {
         stop()
         val m = model
         if (m == null) {
@@ -53,42 +84,115 @@ object VoiceEngine {
             return
         }
         val mine = ++generation
-        try {
-            val rec = if (vocabulary == null) Recognizer(m, SAMPLE_RATE)
-            else Recognizer(m, SAMPLE_RATE, JSONArray().put(vocabulary.joinToString(" ")).put("[unk]").toString())
-            recognizer = rec
-            val svc = SpeechService(rec, SAMPLE_RATE)
-            service = svc
-            svc.startListening(object : RecognitionListener {
-                override fun onPartialResult(hypothesis: String?) {
-                    if (mine == generation) listener.onPartial(field(hypothesis, "partial"))
+
+        fun submit(samples: ShortArray) {
+            worker.execute {
+                if (mine != generation) return@execute
+                val started = System.currentTimeMillis()
+                val text = try { clean(m.transcribe(toFloats(samples), ENGLISH)) } catch (e: Exception) { "" }
+                val took = System.currentTimeMillis() - started
+                main.post {
+                    if (mine == generation) {
+                        listener.onTiming(took)
+                        listener.onFinal(text)
+                    }
                 }
-                override fun onResult(hypothesis: String?) {
-                    val t = field(hypothesis, "text")
-                    if (mine == generation && t.isNotBlank()) listener.onFinal(t)
-                }
-                override fun onFinalResult(hypothesis: String?) {
-                    val t = field(hypothesis, "text")
-                    if (mine == generation && t.isNotBlank()) listener.onFinal(t)
-                }
-                override fun onError(exception: Exception?) {
-                    if (mine == generation) listener.onFailure(exception?.message ?: "The microphone has a problem.")
-                }
-                override fun onTimeout() {}
-            })
-        } catch (e: Exception) {
-            listener.onFailure(e.message ?: "The microphone could not start.")
+            }
         }
+
+        val thread = Thread {
+            var rec: AudioRecord? = null
+            try {
+                val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                rec = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(minBuf, RATE * 2)
+                )
+                if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                    main.post { if (mine == generation) listener.onFailure("The microphone could not start.") }
+                    return@Thread
+                }
+                rec.startRecording()
+
+                val frame = ShortArray(FRAME)
+                val pre = ArrayDeque<ShortArray>()
+                val cap = RATE * MAX_SECONDS
+                val buf = ShortArray(cap)
+                var len = 0
+                var inSpeech = false
+                var voiced = 0
+                var silent = 0
+                var speechFrames = 0
+
+                while (mine == generation) {
+                    val n = rec.read(frame, 0, FRAME)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    var sum = 0.0
+                    for (i in 0 until n) {
+                        val v = frame[i].toInt()
+                        sum += v.toDouble() * v
+                    }
+                    val rms = (sqrt(sum / n) / 32768.0).toFloat()
+                    val threshold = max(0.012f, noise * 3f)
+
+                    if (!inSpeech) {
+                        pre.addLast(frame.copyOf(n))
+                        if (pre.size > 8) pre.removeFirst()
+                        if (rms > threshold) voiced++ else {
+                            voiced = 0
+                            noise = noise * 0.97f + rms * 0.03f
+                        }
+                        if (voiced >= 3) {
+                            inSpeech = true
+                            silent = 0
+                            speechFrames = voiced
+                            len = 0
+                            for (p in pre) {
+                                System.arraycopy(p, 0, buf, len, p.size)
+                                len += p.size
+                            }
+                            pre.clear()
+                            main.post { if (mine == generation) listener.onPartial("...") }
+                        }
+                    } else {
+                        System.arraycopy(frame, 0, buf, len, n)
+                        len += n
+                        if (rms > threshold * 0.7f) {
+                            silent = 0
+                            speechFrames++
+                        } else silent++
+                        if (silent >= END_FRAMES || len + FRAME > cap) {
+                            val keep = max(FRAME, len - max(0, silent - 8) * FRAME)
+                            if (speechFrames >= 10) {
+                                submit(buf.copyOf(keep))
+                            } else {
+                                main.post { if (mine == generation) listener.onFinal("") }
+                            }
+                            inSpeech = false
+                            voiced = 0
+                            len = 0
+                            silent = 0
+                            speechFrames = 0
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                main.post { if (mine == generation) listener.onFailure(e.message ?: "The microphone has a problem.") }
+            } finally {
+                runCatching { rec?.stop() }
+                runCatching { rec?.release() }
+            }
+        }
+        recorder = thread
+        thread.start()
     }
 
     fun stop() {
         generation++
-        service?.let { s ->
-            runCatching { s.stop() }
-            runCatching { s.shutdown() }
+        recorder?.let { t ->
+            if (t.isAlive && t !== Thread.currentThread()) runCatching { t.join(300) }
         }
-        service = null
-        recognizer?.let { r -> runCatching { r.close() } }
-        recognizer = null
+        recorder = null
     }
 }

@@ -69,7 +69,13 @@ object VoiceParse {
     )
 
     fun tokens(s: String): List<String> =
-        s.lowercase().replace("[unk]", " ").replace(Regex("[^a-z0-9 ]"), " ").split(' ').filter { it.isNotEmpty() }
+        s.lowercase().replace("[unk]", " ")
+            .replace(Regex("(?<=\\d),(?=\\d)"), "")
+            .replace(Regex("(?<=\\d)\\.(?=\\d)"), " point ")
+            .replace(Regex("(?<=\\d)/(?=\\d)"), " over ")
+            .replace(Regex("(?<=\\d)(st|nd|rd|th)\\b"), "")
+            .replace("+", " plus ")
+            .replace(Regex("[^a-z0-9 ]"), " ").split(' ').filter { it.isNotEmpty() }
 
     fun command(t: List<String>): String? = when (t.joinToString(" ")) {
         "next", "next field" -> "next"
@@ -113,7 +119,7 @@ object VoiceParse {
         val point = t.indexOfFirst { it == "point" || it == "dot" }
         if (point >= 0) {
             val whole = if (point == 0) 0 else (wholeNumber(t.subList(0, point)) ?: return null)
-            val frac = t.subList(point + 1, t.size).map { digitWords[it] ?: return null }.joinToString("")
+            val frac = t.subList(point + 1, t.size).map { digitWords[it] ?: (if (it.isNotEmpty() && it.all { ch -> ch.isDigit() }) it else return null) }.joinToString("")
             if (frac.isEmpty()) return null
             return "$whole.$frac".toDoubleOrNull()
         }
@@ -218,8 +224,21 @@ object VoiceParse {
         if ("today" in t) return today
         if ("yesterday" in t) return today.minusDays(1)
         if ("tomorrow" in t) return today.plusDays(1)
+        val overs = t.indices.filter { t[it] == "over" }
+        if (overs.size == 2 && overs[0] > 0 && overs[1] > overs[0] + 1 && overs[1] < t.size - 1) {
+            val d = wholeNumber(t.subList(0, overs[0]))
+            val mo = wholeNumber(t.subList(overs[0] + 1, overs[1]))
+            val yr = yearValue(t.subList(overs[1] + 1, t.size))
+            if (d != null && mo != null && yr != null) return runCatching { LocalDate.of(yr, mo, d) }.getOrNull()
+        }
         val m = t.indexOfFirst { it in months }
         if (m < 0) return null
+        if (m == 0 && t.size >= 2) {
+            val d0 = wholeNumber(listOf(ordinals[t[1]] ?: t[1]))
+            val yearTokens0 = t.drop(2).filter { it != "of" }
+            val yr0 = if (yearTokens0.isEmpty()) today.year else yearValue(yearTokens0)
+            if (d0 != null && yr0 != null) return runCatching { LocalDate.of(yr0, m + 1, d0) }.getOrNull()
+        }
         val dayTokens = t.subList(0, m).filter { it != "of" && it != "the" }
         val day = wholeNumber(dayTokens.map { ordinals[it] ?: it }) ?: return null
         val yearTokens = t.subList(m + 1, t.size).filter { it != "of" }
