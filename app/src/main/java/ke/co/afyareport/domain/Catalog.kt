@@ -19,6 +19,7 @@ enum class Counted(val label: String) {
 /** Purposes group registers and reports. A new purpose is just a new constant. */
 object Purposes {
     const val DIABETES_HYPERTENSION = "Diabetes and hypertension"
+    const val APP_CHECKS = "App checks"
 }
 
 data class RegisterSpec(
@@ -89,5 +90,12 @@ val reportCatalog = listOf(
         purpose = Purposes.DIABETES_HYPERTENSION,
         about = "The monthly counts typed in for the 740.",
         route = "counts"
+    ),
+    ReportSpec(
+        moh = "AfyaReport",
+        title = "Self audit",
+        purpose = Purposes.APP_CHECKS,
+        about = "Checks every record, recounts the monthly report, and exports a PDF for review.",
+        route = "audit"
     )
 )

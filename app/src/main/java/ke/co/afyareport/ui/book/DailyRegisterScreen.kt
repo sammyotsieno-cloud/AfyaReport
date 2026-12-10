@@ -42,6 +42,7 @@ import ke.co.afyareport.domain.bmiOf
 import ke.co.afyareport.domain.labelOf
 import ke.co.afyareport.domain.properName
 import ke.co.afyareport.ui.common.EditCellDialog
+import androidx.compose.ui.graphics.Color
 import ke.co.afyareport.ui.common.RegisterLayout
 import ke.co.afyareport.ui.common.rememberRegisterPdfExport
 import ke.co.afyareport.ui.report.RegisterPdfSpec
@@ -99,7 +100,9 @@ private val columns = listOf(
     GridColumn("TB status\nafter\nscreening\n(Key 8)", 78.dp, C, "Y"),
     GridColumn("Active\nNHIF", 56.dp, C, "Z"),
     GridColumn("Remarks", 150.dp, L, "AA"),
-    GridColumn("To come\nagain (TCA)\nApp only", 96.dp, C, "+")
+    GridColumn("To come\nagain (TCA)\nApp only", 96.dp, C, "+"),
+    GridColumn("Visit\ncount\nApp only", 62.dp, C, "+"),
+    GridColumn("Same patient\nthis month\nApp only", 92.dp, C, "+")
 )
 
 /** The fields each column edits, in the same order as [columns]. BMI is worked out, so it has none. */
@@ -109,7 +112,9 @@ private val columnEditors: List<List<String>?> = listOf(
     listOf("condition", "status"), listOf("condition", "status"), listOf("condition", "status"),
     listOf("rbs"), listOf("fbs"), listOf("hba1c"), listOf("diagnosis"), listOf("complications"), listOf("treatment"),
     listOf("footScreened"), listOf("diabeticFoot"), listOf("footRisk"), listOf("footOutcome"),
-    listOf("tbScreened"), listOf("tbStatus"), listOf("nhif"), listOf("remarks"), listOf("tca")
+    listOf("tbScreened"), listOf("tbStatus"), listOf("nhif"), listOf("remarks"), listOf("tca"),
+    null,
+    null
 )
 
 private class Line(
@@ -148,6 +153,24 @@ private fun visitMark(v: VisitEntity, all: List<VisitEntity>): String {
             (it.visitDate < v.visitDate || (it.visitDate == v.visitDate && it.id < v.id))
     }
     return if (earlier == 0) "F" else "R"
+}
+
+/** Adds two app-only cells to every line: the visit's place in the month (earliest = 1) and "k of n" for a patient seen more than once that month. */
+private fun addVisitCounts(list: List<Line>): List<Line> {
+    val order = list.sortedWith(compareBy<Line>({ it.date }, { it.visitId }))
+    val seq = HashMap<Long, Int>()
+    order.forEachIndexed { i, l -> seq[l.visitId] = i + 1 }
+    val kth = HashMap<Long, String>()
+    order.groupBy { it.patientId }.values.forEach { g ->
+        if (g.size >= 2) g.forEachIndexed { k, l -> kth[l.visitId] = "${k + 1} of ${g.size}" }
+    }
+    return list.map { l ->
+        Line(
+            patientId = l.patientId, visitId = l.visitId, search = l.search,
+            cells = l.cells + listOf((seq[l.visitId] ?: 0).toString(), kth[l.visitId].orEmpty()),
+            date = l.date, number = l.number
+        )
+    }
 }
 
 private fun buildLines(
@@ -276,10 +299,10 @@ fun DailyRegisterScreen(
     }
 
     val months = remember(visits) { visits.map { YearMonth.from(it.visitDate.asDate()) }.toSet() }
-    val lines = remember(patients, visits, month, tca) { buildLines(patients, visits, month, tca) }
+    val lines = remember(patients, visits, month, tca) { addVisitCounts(buildLines(patients, visits, month, tca)) }
     val shown = remember(lines, query) {
         val q = query.trim()
-        if (q.isEmpty()) lines else lines.filter { it.search.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) lines else lines.filter { l -> l.cells.any { it.contains(q, ignoreCase = true) } }
     }
     val sorted = remember(shown, sort) {
         when (sort) {
@@ -294,6 +317,11 @@ fun DailyRegisterScreen(
         }
     }
 
+    val tintOf = remember(lines) {
+        val palette = listOf(Color(0xFFFFEFC2), Color(0xFFDCEBF7), Color(0xFFF6DDE5), Color(0xFFDDF0D6))
+        val multi = lines.groupBy { it.patientId }.filter { it.value.size >= 2 }.keys.sorted()
+        multi.mapIndexed { i, id -> id to palette[i % palette.size] }.toMap()
+    }
     val exportPdf = rememberRegisterPdfExport { notice = it }
     val pdfSpec = RegisterPdfSpec(
         moh = "MOH 222",
@@ -337,6 +365,9 @@ fun DailyRegisterScreen(
     ) { padding ->
         RegisterLayout(
             eyebrow = "MOH 222 - ${lines.size} VISITS" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
+            query = query,
+            onQuery = { query = it },
+            matchText = if (query.isBlank()) "" else "${shown.size} of ${lines.size} rows match",
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
             notice = notice,
             tools = {
@@ -349,13 +380,6 @@ fun DailyRegisterScreen(
                     FilterChip(selected = pin, onClick = { pin = !pin }, label = { Text("Pin first columns") })
                 }
                 MonthSelector(month = month, onChange = { month = it }, monthsWithData = months, label = null)
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search by name or patient number") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 Text(
                     "Tap a cell to edit it. Long press a row for the patient summary.",
                     style = MaterialTheme.typography.bodySmall,
@@ -377,6 +401,8 @@ fun DailyRegisterScreen(
             },
             grid = { gridModifier ->
                 RegisterGrid(
+                    rowTint = { idx -> sorted.getOrNull(idx)?.let { tintOf[it.patientId] } },
+                    highlight = query.trim(),
                     columns = columns,
                     rows = sorted.map { it.cells },
                     frozen = if (pin) 3 else 0,
@@ -384,7 +410,7 @@ fun DailyRegisterScreen(
                     emptyText = if (lines.isEmpty()) "No visits in this month." else "No match.",
                     onCellClick = { r, c ->
                         if (columnEditors.getOrNull(c) == null) {
-                            notice = "BMI is worked out from weight and height, so it cannot be edited."
+                            notice = if (c == 8) "BMI is worked out from weight and height, so it cannot be edited." else "This column is worked out by the app, so it cannot be edited."
                         } else {
                             notice = null
                             editing = r to c

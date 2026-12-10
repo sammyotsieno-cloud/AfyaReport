@@ -45,6 +45,7 @@ import ke.co.afyareport.domain.DraftStore
 import ke.co.afyareport.domain.RegisterPrefs
 import ke.co.afyareport.domain.registerCatalog
 import ke.co.afyareport.domain.reportCatalog
+import ke.co.afyareport.ui.audit.AuditRoute
 import ke.co.afyareport.ui.backup.BackupScreen
 import ke.co.afyareport.ui.book.BookScreen
 import ke.co.afyareport.ui.book.DailyRegisterScreen
@@ -291,6 +292,9 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
             }
             composable("counts") {
                 CountsScreen(repo = repo, onBack = { nav.popBackStack() })
+            }
+            composable("audit") {
+                AuditRoute(repo = repo, onBack = { nav.popBackStack() })
             }
             composable("backup") {
                 BackupScreen(onBack = { nav.popBackStack() })

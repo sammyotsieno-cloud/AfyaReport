@@ -28,9 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +48,7 @@ private val RowHeight = 44.dp
  * A register page: printed column headings, handwritten cells, ruled grid, alternate rows shaded.
  * The first [frozen] columns stay in view while the rest scroll sideways together.
  * Tap a cell for [onCellClick] (or [onRowClick]); long press a row for [onRowLongClick].
+ * [rowTint] can give a row its own colour (used to mark a patient seen more than once); [highlight] marks matching text.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -55,7 +60,9 @@ fun RegisterGrid(
     emptyText: String = "Nothing recorded yet.",
     onRowClick: ((Int) -> Unit)? = null,
     onCellClick: ((Int, Int) -> Unit)? = null,
-    onRowLongClick: ((Int) -> Unit)? = null
+    onRowLongClick: ((Int) -> Unit)? = null,
+    rowTint: ((Int) -> Color?)? = null,
+    highlight: String = ""
 ) {
     val s = MaterialTheme.colorScheme
     val hScroll = rememberScrollState()
@@ -92,9 +99,10 @@ fun RegisterGrid(
             } else {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     itemsIndexed(rows) { idx, row ->
+                        val tint = rowTint?.invoke(idx)
                         GridLine(
                             columns, pinned, hScroll, RowHeight,
-                            Modifier.background(if (idx % 2 == 1) s.surfaceContainer else s.surfaceContainerLowest)
+                            Modifier.background(tint ?: if (idx % 2 == 1) s.surfaceContainer else s.surfaceContainerLowest)
                         ) { i, c ->
                             val click = if (interactive) {
                                 Modifier.combinedClickable(
@@ -107,7 +115,7 @@ fun RegisterGrid(
                             GridCell(
                                 c.width, row.getOrElse(i) { "" },
                                 HandStyle.copy(fontSize = 19.sp, lineHeight = 20.sp),
-                                s.secondary, c.align, s.outlineVariant, i == pinned - 1, 2, click
+                                s.secondary, c.align, s.outlineVariant, i == pinned - 1, 2, click, highlight
                             )
                         }
                     }
@@ -136,6 +144,27 @@ private fun GridLine(
     }
 }
 
+private val MatchBackground = Color(0xFFFFD54A)
+private val MatchCell = Color(0xFFFFF4B8)
+
+/** The text with every match of [q] marked, ignoring upper and lower case. */
+private fun marked(text: String, q: String): AnnotatedString {
+    val key = q.trim()
+    val lt = text.lowercase()
+    val lq = key.lowercase()
+    if (key.isEmpty() || lt.length != text.length || lq.length != key.length) return AnnotatedString(text)
+    return buildAnnotatedString {
+        var i = 0
+        while (true) {
+            val j = lt.indexOf(lq, i)
+            if (j < 0) { append(text.substring(i)); break }
+            append(text.substring(i, j))
+            withStyle(SpanStyle(background = MatchBackground, color = Color.Black)) { append(text.substring(j, j + key.length)) }
+            i = j + key.length
+        }
+    }
+}
+
 @Composable
 private fun GridCell(
     width: Dp,
@@ -146,13 +175,16 @@ private fun GridCell(
     line: Color,
     strongRight: Boolean,
     maxLines: Int,
-    modifier: Modifier
+    modifier: Modifier,
+    highlight: String = ""
 ) {
     val strong = MaterialTheme.colorScheme.primary
+    val hit = highlight.isNotBlank() && text.contains(highlight.trim(), ignoreCase = true)
     Box(
         modifier
             .width(width)
             .fillMaxHeight()
+            .then(if (hit) Modifier.background(MatchCell) else Modifier)
             .drawBehind {
                 val w = (if (strongRight) 2.dp else 1.dp).toPx()
                 drawLine(if (strongRight) strong else line, Offset(size.width - w / 2, 0f), Offset(size.width - w / 2, size.height), w)
@@ -165,6 +197,9 @@ private fun GridCell(
             else -> Alignment.CenterStart
         }
     ) {
-        Text(text, style = style, color = color, textAlign = align, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = if (hit) marked(text, highlight) else AnnotatedString(text),
+            style = style, color = color, textAlign = align, maxLines = maxLines, overflow = TextOverflow.Ellipsis
+        )
     }
 }

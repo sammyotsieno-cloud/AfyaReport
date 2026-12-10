@@ -239,8 +239,7 @@ fun PermanentRegisterScreen(
     val lines = remember(patients, visits, entries, tcaByVisit) { build(patients, visits, entries, tcaByVisit) }
     val shown = remember(lines, query) {
         val q = query.trim()
-        if (q.isEmpty()) lines
-        else lines.filter { it.patient.patientNo.contains(q, ignoreCase = true) || it.patient.name.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) lines else lines.filter { l -> l.cells.any { it.contains(q, ignoreCase = true) } }
     }
     val sorted = remember(shown, sort) {
         when (sort) {
@@ -296,6 +295,9 @@ fun PermanentRegisterScreen(
     ) { padding ->
         RegisterLayout(
             eyebrow = "MOH 270 - ${lines.size} ENROLLED" + if (query.isNotBlank()) " - ${shown.size} SHOWN" else "",
+            query = query,
+            onQuery = { query = it },
+            matchText = if (query.isBlank()) "" else "${shown.size} of ${lines.size} rows match",
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
             notice = notice,
             tools = {
@@ -307,13 +309,6 @@ fun PermanentRegisterScreen(
                     SortButton(sort, { sort = it })
                     FilterChip(selected = pin, onClick = { pin = !pin }, label = { Text("Pin first columns") })
                 }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search by name or patient number") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 Text(
                     "Tap a cell to edit it. Long press a row for the patient summary.",
                     style = MaterialTheme.typography.bodySmall,
@@ -335,6 +330,7 @@ fun PermanentRegisterScreen(
             },
             grid = { gridModifier ->
                 RegisterGrid(
+                    highlight = query.trim(),
                     columns = columns,
                     rows = sorted.map { it.cells },
                     frozen = if (pin) 4 else 0,

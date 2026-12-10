@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -79,11 +80,11 @@ fun AuditScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text("Self audit", style = MaterialTheme.typography.titleLarge)
-        }
+    androidx.compose.material3.Scaffold(
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
+        topBar = { ke.co.afyareport.ui.theme.AfyaTopBar(title = "Self audit", onBack = onBack) }
+    ) { pad ->
+    Column(Modifier.fillMaxSize().padding(pad).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { month = month.minusMonths(1) }) { Text("<") }
             Text("Report month ${month}", style = MaterialTheme.typography.titleMedium)
@@ -120,6 +121,7 @@ fun AuditScreen(
                 items(shown, key = { it.code }) { f -> FindingCard(f, f.code in open) { open = if (f.code in open) open - f.code else open + f.code } }
             }
         }
+    }
     }
 }
 
