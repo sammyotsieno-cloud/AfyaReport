@@ -18,7 +18,7 @@ class AuditVisit(
     val tbScreen: String, val tbStatus: String, val nhif: String, val remarks: String
 )
 
-class AuditRow(val kind: String, val label: String, val male: String, val female: String, val total: String)
+class AuditRow(val kind: String, val label: String, val male: String, val female: String, val total: String, val members: List<Long> = emptyList())
 
 class AuditInput(
     val patients: List<AuditPatient>,
@@ -60,6 +60,7 @@ private val RULES = listOf(
     Rule("P06", Severity.WARN, "Sex differs between visits of one patient", "Impossible for one person: one entry is wrong or two patients are merged."),
     Rule("P07", Severity.WARN, "Age does not follow the dates between visits", "Age should grow by about the years between two visits (tolerance 2 years)."),
     Rule("P08", Severity.WARN, "Patient record sex differs from the visits", "Permanent register and daily register disagree."),
+    Rule("P09", Severity.WARN, "Very similar names (possibly the same person)", "Names that differ by a letter or two, same sex. Compare the ages and the paper before merging."),
     Rule("V01", Severity.ERROR, "Visit dated in the future", "The visit date is after today."),
     Rule("V02", Severity.ERROR, "Visit dated before 2015", "Almost certainly a wrong year."),
     Rule("V03", Severity.WARN, "Age missing", "Needed for the age bands of the 740."),
@@ -93,17 +94,17 @@ private val RULES = listOf(
     Rule("V31", Severity.WARN, "Nearly empty visit", "Four or fewer core fields filled."),
     Rule("S01", Severity.WARN, "Same patient twice on one day", "Duplicate entry or two different people merged."),
     Rule("S02", Severity.INFO, "Patients seen two or more times in a month", "Listed so each can be checked against F/R marks."),
-    Rule("S03", Severity.WARN, "Marked F but not the first visit of the month", "F should be the first visit of that month."),
-    Rule("S04", Severity.WARN, "Marked R but nothing earlier that month", "R needs an earlier visit in the same month."),
+    Rule("S03", Severity.WARN, "Marked F but the patient has an earlier visit", "F means the patient's first contact with the clinic, so only their earliest visit can carry it."),
     Rule("S05", Severity.INFO, "F/R mark not recorded", "Visit for the month is blank."),
     Rule("S06", Severity.WARN, "'Newly diagnosed' recorded in more than one month", "Inflates the newly diagnosed lines of the 740."),
     Rule("S07", Severity.WARN, "'Newly diagnosed' after 'previously known'", "Status moved backwards."),
     Rule("S08", Severity.WARN, "Condition changed between visits", "Diabetes, hypertension or both differs from the earlier visit."),
     Rule("S09", Severity.INFO, "Diagnosis changed between visits", "Check the new letter is intended."),
-    Rule("S10", Severity.WARN, "TCA date passed with no later visit", "Possible defaulter. The days overdue are shown."),
+    Rule("S10", Severity.INFO, "TCA date passed with no later visit", "Possible defaulter. The days overdue are shown."),
     Rule("S11", Severity.INFO, "Not seen for more than 90 days", "Last visit is over 90 days ago."),
     Rule("S12", Severity.WARN, "Height changed by more than 3 cm", "Adult height should not change."),
     Rule("S13", Severity.WARN, "Weight changed by more than 15 kg within 60 days", "Likely a typing slip."),
+    Rule("S14", Severity.INFO, "Newly diagnosed but marked R", "A new diagnosis is usually made at the first contact. Check the F/R mark and the status."),
     Rule("R01", Severity.INFO, "Patients with visits but no permanent register entry", "Not yet enrolled on the MOH 270."),
     Rule("R02", Severity.WARN, "Enrolment date after the first visit", "Enrolment cannot be later than the first visit."),
     Rule("R03", Severity.WARN, "Date of birth does not match visit age", "More than 2 years apart."),
@@ -168,6 +169,19 @@ fun runAudit(inp: AuditInput): AuditResult {
         .filter { it.key.substringBefore('|').contains(' ') && it.value.size > 1 }
         .forEach { (_, g) -> flag("P04", g.joinToString(" | ") { who(it) + " " + it.sex + (it.age?.let { a -> " age $a" } ?: "") }) }
 
+    fun nameTokens(n: String) = n.lowercase().replace(Regex("[^a-z ]"), " ").split(' ').filter { it.length > 1 }
+    val named = inp.patients.filter { it.name.isNotBlank() }
+    for (i in named.indices) for (j in i + 1 until named.size) {
+        val a = named[i]
+        val b = named[j]
+        if (a.sex.isNotBlank() && b.sex.isNotBlank() && a.sex != b.sex) continue
+        val ta = nameTokens(a.name)
+        val tb = nameTokens(b.name)
+        if (ta.size < 2 || tb.size < 2 || ta.sorted() == tb.sorted()) continue
+        val hit = ta.count { x -> tb.any { y -> x == y || nearSame(x, y) } }
+        if (hit >= minOf(ta.size, tb.size)) flag("P09", "${who(a)} ${a.sex} ${a.age ?: "?"} ~ ${who(b)} ${b.sex} ${b.age ?: "?"}")
+    }
+
     // ---------- per patient sequences ----------
     for ((pid, raw) in vByP) {
         val p = pById[pid]
@@ -178,14 +192,11 @@ fun runAudit(inp: AuditInput): AuditResult {
         vs.groupBy { it.date }.filter { it.value.size > 1 }.forEach { (d, g) -> flag("S01", "${who(p)} ${day(d)} x${g.size}") }
         vs.groupBy { ym(it.date) }.forEach { (m, g) ->
             if (g.size >= 2) flag("S02", "${who(p)} $m: ${g.size} visits (${g.joinToString(", ") { day(it.date).takeLast(5) }})")
-            g.forEachIndexed { k, v ->
-                val mark = v.mark
-                if (mark == null) flag("S05", vl(v))
-                else {
-                    if (mark <= 1 && k > 0) flag("S03", "${vl(v)} marked F but it is visit ${k + 1} of the month")
-                    if (mark >= 2 && k == 0) flag("S04", "${vl(v)} marked R (visit $mark) but first of the month")
-                }
-            }
+        }
+        vs.forEachIndexed { k, v ->
+            val mark = v.mark
+            if (mark == null) flag("S05", vl(v))
+            else if (mark <= 1 && k > 0) flag("S03", "${vl(v)} marked F but the patient has an earlier visit (visit ${k + 1})")
         }
         val aMonths = vs.filter { it.status == "a" }.map { ym(it.date) }.toSet()
         if (aMonths.size > 1) flag("S06", "${who(p)}: new in ${aMonths.sorted().joinToString(", ")}")
@@ -234,6 +245,7 @@ fun runAudit(inp: AuditInput): AuditResult {
         if (v.sex.isBlank()) flag("V05", lab)
         if (v.condition.isBlank()) flag("V06", lab)
         if (v.status.isBlank()) flag("V07", lab)
+        if (v.status == "a" && (v.mark ?: 0) >= 2) flag("S14", lab)
         val letters = parts(v.dx).flatMap { it.map { ch -> ch.toString() } }
         if (v.dx.isBlank()) flag("V08", lab) else {
             val hasDm = letters.any { it in dmL }
@@ -331,13 +343,19 @@ fun runAudit(inp: AuditInput): AuditResult {
     if (rows == null) {
         extra("Q00", Severity.ERROR, "The monthly report could not be built", "Building the 740 threw an error, so nothing could be reconciled.", listOf(built.exceptionOrNull()?.toString() ?: "unknown error"))
     } else {
-        rows.forEach { reportLines += "${it.kind}|${it.label}|${it.male}|${it.female}|${it.total}" }
+        rows.forEach { reportLines += "${it.kind}|${it.label}|${it.male}|${it.female}|${it.total}" + if (it.members.isEmpty()) "" else "|ids:" + it.members.joinToString(",") }
         val inP = inp.visits.filter { it.date in from..to }
         val upTo = inp.visits.filter { it.date <= to }
         fun latest(list: List<AuditVisit>): Map<Long, AuditVisit> = list.groupBy { it.patientId }.mapValues { e -> e.value.maxWithOrNull(order)!! }
         val latestP = latest(inP)
         val latestAll = latest(upTo)
-        fun cond(m: Map<Long, AuditVisit>, c: String): Set<Long> = m.filterValues { it.condition == c }.keys
+        fun sect(pid: Long): String {
+            val vs = (vByP[pid] ?: emptyList()).filter { it.date <= to }
+            val dm = vs.any { it.condition == "DM" || it.condition == "BOTH" }
+            val htn = vs.any { it.condition == "HTN" || it.condition == "BOTH" }
+            return if (dm && htn) "BOTH" else if (dm) "DM" else if (htn) "HTN" else ""
+        }
+        fun cond(m: Map<Long, AuditVisit>, c: String): Set<Long> = m.keys.filter { sect(it) == c }.toSet()
         fun sexOf(pid: Long): String = (vByP[pid] ?: emptyList()).sortedWith(order).lastOrNull { it.sex.isNotBlank() }?.sex ?: pById[pid]?.sex.orEmpty()
         fun mf(ids: Set<Long>) = Triple(ids.count { sexOf(it) == "M" }, ids.count { sexOf(it) == "F" }, ids.size)
         fun ids(list: List<AuditVisit>, f: (AuditVisit) -> Boolean): Set<Long> = list.filter(f).map { it.patientId }.toSet()
@@ -373,10 +391,12 @@ fun runAudit(inp: AuditInput): AuditResult {
         line("done HbA1c", ids(inP) { it.hba1c != null }, ids(upTo) { it.hba1c != null }, false)
         fun high(v: AuditVisit) = (v.sys ?: 0) >= 140 || (v.dia ?: 0) >= 90
         line("high BP", ids(inP) { high(it) }, ids(upTo) { high(it) }, false)
-        fun onTx(v: AuditVisit, vararg c: String) = parts(v.tx).any { it in c }
-        line("on antihypertensives", ids(inP) { onTx(it, "e") }, ids(upTo) { onTx(it, "e") }, false)
-        line("patients on insulin", ids(inP) { onTx(it, "c", "d") }, ids(upTo) { onTx(it, "c", "d") }, false)
-        line("patients on OGLAs", ids(inP) { onTx(it, "b", "c") }, ids(upTo) { onTx(it, "b", "c") }, false)
+        fun txSet(pid: Long): Set<String> = parts(latestP[pid]?.tx ?: "").toSet()
+        val diabetics = latestP.keys.filter { sect(it) == "DM" || sect(it) == "BOTH" }
+        line("on antihypertensives", latestP.keys.filter { "e" in txSet(it) }.toSet(), null, false)
+        line("patients on insulin", diabetics.filter { val t = txSet(it); "d" in t && "c" !in t && "b" !in t }.toSet(), null, false)
+        line("patients on OGLAs", diabetics.filter { val t = txSet(it); "b" in t && "c" !in t && "d" !in t }.toSet(), null, false)
+        line("patients on both", diabetics.filter { val t = txSet(it); "c" in t || ("b" in t && "d" in t) }.toSet(), null, false)
         extra("Q04", Severity.ERROR, "Report line disagrees with an independent recount",
             "Each line was recounted from the raw visits (period = visits in the chosen month, to date = visits up to month end). Insulin and OGLA definitions are assumed (insulin = c or d, OGLA = b or c).",
             recon.filter { !it.ok }.map { "${it.line}: report ${it.report}; audit ${it.audit}; ${it.verdict}" })
@@ -385,7 +405,7 @@ fun runAudit(inp: AuditInput): AuditResult {
         val q3 = ArrayList<String>()
         for ((n, k, c) in listOf(Triple("newly diagnosed diabetes", "known diabetes", "Cumulative no. of diabetes"), Triple("newly diagnosed hypertension", "known hypertension", "Cumulative no. of hypertension"), Triple("Newly diagnosed co-morbid", "known co-morbid", "Cumulative no. of co-morbid"))) {
             val a = total(n); val b = total(k); val t = total(c)
-            if (a != null && b != null && t != null && a + b != t) q3 += "new $a + known $b = ${a + b}, but cumulative is $t ($c)"
+            if (a != null && b != null && t != null && a + b > t) q3 += "new $a + known $b = ${a + b}, more than cumulative $t ($c)"
         }
         var head: String? = null
         var sum = 0
@@ -397,12 +417,12 @@ fun runAudit(inp: AuditInput): AuditResult {
         }
         head?.let { sums += it to sum }
         val htnSum = sums.firstOrNull { it.first.contains("hypertension", true) }?.second
-        val htnTotal = total("Cumulative no. of hypertension")
-        if (htnSum != null && htnTotal != null && htnSum != htnTotal) q3 += "hypertension age bands add to $htnSum but cumulative is $htnTotal"
+        val htnTotal = (total("newly diagnosed hypertension") ?: 0) + (total("known hypertension") ?: 0)
+        if (htnSum != null && htnSum != htnTotal) q3 += "hypertension age bands add to $htnSum but the patients seen this month (new plus known) are $htnTotal"
         val dmBands = sums.filter { it.first.contains("Type", true) }.sumOf { it.second }
         val dmExtra = (total("gestational") ?: 0) + (total("secondary to other") ?: 0)
-        val dmTotal = total("Cumulative no. of diabetes")
-        if (dmBands > 0 && dmTotal != null && dmBands + dmExtra != dmTotal) q3 += "diabetes type bands plus gestational and secondary add to ${dmBands + dmExtra} but cumulative is $dmTotal"
+        val dmTotal = (total("newly diagnosed diabetes") ?: 0) + (total("known diabetes") ?: 0)
+        if (dmBands + dmExtra != dmTotal) q3 += "diabetes types plus gestational and secondary add to ${dmBands + dmExtra} but the patients seen this month (new plus known) are $dmTotal"
         rows.filter { it.kind != "SUBHEAD" && it.kind != "SECTION" }.forEach {
             val m = it.male.toIntOrNull(); val f = it.female.toIntOrNull(); val t = it.total.toIntOrNull()
             if (m != null && f != null && t != null && m + f != t) q3 += "${it.label}: male $m + female $f is not total $t"

@@ -77,6 +77,6 @@ suspend fun loadAudit(context: Context, repo: Repo, month: YearMonth, names: Boo
         period = month,
         includeNames = names,
         appFacts = facts,
-        report = { f, t -> buildReport740(visits, f, t, counts).rows.map { AuditRow(it.kind.name, it.label, it.male, it.female, it.total) } }
+        report = { f, t -> buildReport740(visits, f, t, counts).rows.map { AuditRow(it.kind.name, it.label, it.male, it.female, it.total, it.members) } }
     )
 }
