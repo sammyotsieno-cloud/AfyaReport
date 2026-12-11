@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +64,7 @@ import ke.co.afyareport.ui.report.ReportScreen
 import ke.co.afyareport.ui.reports.ReportsScreen
 import ke.co.afyareport.ui.settings.CompulsoryFieldsScreen
 import ke.co.afyareport.ui.settings.SettingsScreen
+import ke.co.afyareport.ui.splash.AfyaSplash
 import ke.co.afyareport.ui.theme.AfyaTheme
 import ke.co.afyareport.ui.theme.IndexTab
 import ke.co.afyareport.ui.theme.IndexTabBar
@@ -82,7 +84,13 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNav(app.repo, app.prefs, app.drafts)
+                    val splash = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                        AppNav(app.repo, app.prefs, app.drafts)
+                        androidx.compose.animation.AnimatedVisibility(visible = splash.value, exit = fadeOut(tween(350))) {
+                            AfyaSplash(onDone = { splash.value = false })
+                        }
+                    }
                 }
             }
         }
@@ -94,14 +102,16 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 private val tabs = listOf(
     Tab("home", "Home", Icons.Default.Home),
     Tab("collect", "Data collection", Icons.Default.Edit),
-    Tab("reports", "Reporting", Icons.Default.Assessment)
+    Tab("reports", "Reporting", Icons.Default.Assessment),
+    Tab("audit", "Audit", Icons.Default.CheckCircle)
 )
 
 /** Which tab each screen belongs to. Screens not listed here (forms, patient page) hide the bar. */
 private val baseTabOf = mapOf(
     "home" to "home", "backup" to "home",
     "collect" to "collect", "compulsory/{registerId}" to "collect", "book" to "collect", "patients" to "collect", "settings" to "collect",
-    "reports" to "reports", "report" to "reports", "counts" to "reports"
+    "reports" to "reports", "report" to "reports", "counts" to "reports",
+    "audit" to "audit"
 )
 
 /** Every register and report in the catalog gets its bottom-bar tab automatically. */
@@ -109,7 +119,7 @@ private val tabOf: Map<String, String> = baseTabOf +
     registerCatalog.flatMap { r -> listOfNotNull(r.openRoute, r.settingsRoute).map { it to "collect" } } +
     reportCatalog.map { it.route to "reports" }
 
-private val roots = setOf("home", "collect", "reports")
+private val roots = setOf("home", "collect", "reports", "audit")
 
 private fun isRootSwitch(a: String?, b: String?) = a in roots && b in roots
 

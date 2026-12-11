@@ -90,12 +90,5 @@ val reportCatalog = listOf(
         purpose = Purposes.DIABETES_HYPERTENSION,
         about = "The monthly counts typed in for the 740.",
         route = "counts"
-    ),
-    ReportSpec(
-        moh = "AfyaReport",
-        title = "Self audit",
-        purpose = Purposes.APP_CHECKS,
-        about = "Checks every record, recounts the monthly report, and exports a PDF for review.",
-        route = "audit"
     )
 )

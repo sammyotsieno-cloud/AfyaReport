@@ -59,9 +59,9 @@ fun AfyaSplash(onDone: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) {
-        draw.animateTo(1f, tween(1700, easing = LinearEasing))
+        draw.animateTo(1f, tween(1400, easing = LinearEasing))
         stamp.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 260f))
-        delay(700)
+        delay(450)
         finish()
     }
     Box(
