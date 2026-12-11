@@ -43,6 +43,7 @@ import ke.co.afyareport.domain.labelOf
 import ke.co.afyareport.domain.properName
 import ke.co.afyareport.ui.common.EditCellDialog
 import androidx.compose.ui.graphics.Color
+import ke.co.afyareport.ui.audit.AuditFocus
 import ke.co.afyareport.ui.common.RegisterLayout
 import ke.co.afyareport.ui.common.rememberRegisterPdfExport
 import ke.co.afyareport.ui.report.RegisterPdfSpec
@@ -289,11 +290,13 @@ fun DailyRegisterScreen(
     var pin by remember { mutableStateOf(true) }
     var sort by remember { mutableStateOf(RegisterSort.DATE_DESC) }
     var editing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(AuditFocus.hint.ifBlank { null }) }
 
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { AuditFocus.clear() } }
     LaunchedEffect(visits.isEmpty()) {
         if (!initialized && visits.isNotEmpty()) {
-            month = YearMonth.from(visits.maxOf { it.visitDate }.asDate())
+            val focusVisit = visits.firstOrNull { it.id == AuditFocus.visitId }
+            month = YearMonth.from((focusVisit?.visitDate ?: visits.maxOf { it.visitDate }).asDate())
             initialized = true
         }
     }
@@ -322,6 +325,8 @@ fun DailyRegisterScreen(
         val multi = lines.groupBy { it.patientId }.filter { it.value.size >= 2 }.keys.sorted()
         multi.mapIndexed { i, id -> id to palette[i % palette.size] }.toMap()
     }
+    val focusRow = if (AuditFocus.visitId > 0L) sorted.indexOfFirst { it.visitId == AuditFocus.visitId } else -1
+    val focusCols = columns.indices.filter { columns[it].letter in AuditFocus.columns }.toSet()
     val exportPdf = rememberRegisterPdfExport { notice = it }
     val pdfSpec = RegisterPdfSpec(
         moh = "MOH 222",
@@ -401,7 +406,9 @@ fun DailyRegisterScreen(
             },
             grid = { gridModifier ->
                 RegisterGrid(
-                    rowTint = { idx -> sorted.getOrNull(idx)?.let { tintOf[it.patientId] } },
+                    rowTint = { idx -> if (idx == focusRow) Color(0xFFFFE08A) else sorted.getOrNull(idx)?.let { tintOf[it.patientId] } },
+                    markCell = { r, c -> r == focusRow && c in focusCols },
+                    scrollTo = focusRow,
                     highlight = query.trim(),
                     columns = columns,
                     rows = sorted.map { it.cells },

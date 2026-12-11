@@ -17,6 +17,9 @@ import ke.co.afyareport.domain.AuditInput
 import ke.co.afyareport.domain.AuditPatient
 import ke.co.afyareport.domain.AuditRow
 import ke.co.afyareport.domain.AuditVisit
+import ke.co.afyareport.domain.AuditFix
+import ke.co.afyareport.domain.auditRef
+import ke.co.afyareport.domain.cleanAudit
 import ke.co.afyareport.domain.buildReport740
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -27,7 +30,13 @@ import java.time.YearMonth
 import java.time.ZoneId
 
 @Composable
-fun AuditRoute(repo: Repo, onBack: () -> Unit) {
+fun AuditRoute(
+    repo: Repo,
+    onBack: () -> Unit,
+    onOpenRegister: () -> Unit,
+    onOpenPatient: (Long) -> Unit,
+    onMerge: (Long, Long, Long) -> Unit
+) {
     val context = LocalContext.current
     var start by remember { mutableStateOf<YearMonth?>(null) }
     LaunchedEffect(Unit) {
@@ -35,7 +44,28 @@ fun AuditRoute(repo: Repo, onBack: () -> Unit) {
         start = if (vs.isEmpty()) YearMonth.now() else YearMonth.from(LocalDate.ofEpochDay(vs.maxOf { it.visitDate }))
     }
     val first = start ?: return
-    AuditScreen(startMonth = first, load = { m, names -> loadAudit(context, repo, m, names) }, onBack = onBack)
+    AuditScreen(
+        startMonth = first,
+        load = { m, names -> loadAudit(context, repo, m, names) },
+        onBack = onBack,
+        onOpen = { code, item ->
+            val ref = auditRef(item)
+            val visit = ref.visit
+            if (code == "P09" && ref.patients.size >= 2) {
+                onMerge(ref.patients[0], ref.patients[1], 0L)
+            } else if (visit != null) {
+                AuditFocus.set(visit, AuditFix.columns(code), "Proposed correction: " + AuditFix.hint(code) + "\n" + cleanAudit(item))
+                onOpenRegister()
+            } else if (ref.patients.isNotEmpty()) {
+                onOpenPatient(ref.patients[0])
+            }
+        },
+        onMoveVisit = { item ->
+            val ref = auditRef(item)
+            val visit = ref.visit
+            if (visit != null && ref.patients.isNotEmpty()) onMerge(ref.patients[0], 0L, visit)
+        }
+    )
 }
 
 /** Reads everything the audit needs straight from the database, so it always checks the stored data and not what is on screen. */

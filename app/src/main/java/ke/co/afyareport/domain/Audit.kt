@@ -145,9 +145,10 @@ fun runAudit(inp: AuditInput): AuditResult {
     fun who(p: AuditPatient?): String {
         if (p == null) return "unknown"
         val n = p.number.ifBlank { "id${p.id}" }
-        return if (inp.includeNames && p.name.isNotBlank()) "$n ${p.name}" else n
+        val tag = "<<p${p.id}>>"
+        return if (inp.includeNames && p.name.isNotBlank()) "$tag$n ${p.name}" else "$tag$n"
     }
-    fun vl(v: AuditVisit) = "${who(pById[v.patientId])} ${day(v.date)} (visit ${v.id})"
+    fun vl(v: AuditVisit) = "<<v${v.id}>>${who(pById[v.patientId])} ${day(v.date)} (visit ${v.id})"
     fun parts(s: String) = s.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
     val order = compareBy<AuditVisit>({ it.date }, { it.id })
     val dmL = setOf("a", "b", "c", "d")
@@ -478,4 +479,79 @@ fun runAudit(inp: AuditInput): AuditResult {
         "V|${v.id}|${v.patientId}|${pById[v.patientId]?.number ?: ""}|${day(v.date)}|${v.age ?: ""}|${v.sex}|${v.mark ?: ""}|${f(v.weight)}|${f(v.height)}|${f(v.waist)}|${v.sys ?: ""}/${v.dia ?: ""}|${v.condition}|${v.status}|${f(v.rbs)}|${f(v.fbs)}|${f(v.hba1c)}|${v.dx}|${v.comp}|${v.tx}|${v.footScreen}|${v.footState}|${v.footRisk}|${v.footOutcome}|${v.tbScreen}|${v.tbStatus}|${v.nhif}|${inp.tca[v.id]?.let { day(it) } ?: ""}|rem${v.remarks.length}"
     }
     return AuditResult(java.time.LocalDateTime.now().toString().take(16).replace('T', ' '), inp.period.toString(), findings, facts, monthTable, fills, recon, reportLines, appP, appV)
+}
+
+/** Item text carries hidden markers (<<p12>> patient, <<v34>> visit) so the app can open the record. */
+class AuditRef(val visit: Long?, val patients: List<Long>)
+
+fun auditRef(s: String): AuditRef {
+    val v = Regex("<<v([0-9]+)>>").find(s)?.groupValues?.get(1)?.toLongOrNull()
+    val p = Regex("<<p([0-9]+)>>").findAll(s).mapNotNull { it.groupValues[1].toLongOrNull() }.distinct().toList()
+    return AuditRef(v, p)
+}
+
+fun cleanAudit(s: String): String = s.replace(Regex("<<[pv][0-9]+>>"), "")
+
+/** Which register columns (MOH 222 letters) to mark, and what to do, for each finding code. */
+object AuditFix {
+    private val cols = mapOf(
+        "V01" to listOf("A"), "V02" to listOf("A"), "V03" to listOf("D"), "V04" to listOf("D"), "V05" to listOf("E"),
+        "V06" to listOf("L", "M", "N"), "V07" to listOf("L", "M", "N"), "V08" to listOf("Q"), "V09" to listOf("Q", "L", "M", "N"),
+        "V10" to listOf("Q"), "V11" to listOf("K"), "V12" to listOf("K"), "V13" to listOf("G", "H", "J"), "V14" to listOf("H"),
+        "V15" to listOf("O"), "V16" to listOf("P"), "V17" to listOf("P"), "V18" to listOf("O", "P"), "V19" to listOf("S"),
+        "V20" to listOf("S"), "V21" to listOf("S"), "V22" to listOf("T", "U", "V", "W"), "V23" to listOf("T"), "V24" to listOf("W"),
+        "V25" to listOf("V"), "V26" to listOf("X", "Y"), "V27" to listOf("X"), "V28" to listOf("Z"), "V29" to listOf("R"),
+        "V30" to listOf("R"), "S01" to listOf("A", "C"), "S03" to listOf("F"), "S05" to listOf("F"), "S06" to listOf("L", "M", "N"),
+        "S07" to listOf("L", "M", "N"), "S08" to listOf("L", "M", "N"), "S09" to listOf("Q"), "S12" to listOf("H"), "S13" to listOf("G"),
+        "S14" to listOf("F", "L", "M", "N"), "P06" to listOf("E"), "P07" to listOf("D"), "P08" to listOf("E")
+    )
+    private val say = mapOf(
+        "V01" to "The date is in the future. Correct the date.",
+        "V02" to "The year looks wrong. Correct the date.",
+        "V03" to "Add the age.",
+        "V04" to "This age is impossible. Correct it.",
+        "V05" to "Add M or F.",
+        "V06" to "Mark HTN, Diabetes or Both.",
+        "V07" to "Mark a (newly diagnosed) or b (known).",
+        "V08" to "Add the diagnosis letter.",
+        "V09" to "The diagnosis does not fit the condition. Correct one of them.",
+        "V10" to "A co-morbid visit needs a diabetes letter (a to d) and a hypertension letter (e or f).",
+        "V11" to "Check the blood pressure: the top number must be higher than the bottom, and both entered.",
+        "V12" to "Add the blood pressure.",
+        "V13" to "Check weight, height and waist.",
+        "V14" to "Add the height.",
+        "V15" to "Check the blood sugar.",
+        "V16" to "This HbA1c cannot be real. Check the paper.",
+        "V17" to "This HbA1c is very high. Check the paper; a slip such as 17 for 7.0 is common.",
+        "V18" to "Add a blood sugar or an HbA1c.",
+        "V19" to "Add the treatment.",
+        "V20" to "Diabetes treatment on a hypertension-only visit. Check the treatment or the condition.",
+        "V21" to "Antihypertensive on a diabetes-only visit. Check the treatment or the condition.",
+        "V22" to "Foot fields are filled on a visit without diabetes.",
+        "V23" to "Add foot screening Y or N.",
+        "V24" to "A footcare outcome needs a diabetic foot (New or Known).",
+        "V25" to "Risk factors are filled but the risk is not B. Check.",
+        "V26" to "A TB status needs screening marked Y.",
+        "V27" to "Add TB screening Y or N.",
+        "V28" to "Add NHIF Y or N.",
+        "V29" to "Complication codes must be a letter then 1 or 2.",
+        "V30" to "Already recorded as new before. Use pre-existing (2).",
+        "V31" to "Almost nothing is filled on this visit.",
+        "S01" to "Two visits on the same day. Delete one, or move it if it is another person.",
+        "S03" to "F is the first contact with the clinic. This patient was seen before, so use R.",
+        "S05" to "Add F or R.",
+        "S06" to "Newly diagnosed was recorded in more than one month. Keep it on the first.",
+        "S07" to "Status went back to newly diagnosed after known. Check.",
+        "S08" to "Condition changed since the earlier visit. Check the age and name; if this is another person, use Move.",
+        "S09" to "The diagnosis changed since the earlier visit. Check.",
+        "S12" to "Height changed by more than 3 cm. Check.",
+        "S13" to "Weight jumped by more than 15 kg. Check.",
+        "S14" to "A new diagnosis is normally the first contact (F). Check F/R and the status.",
+        "P06" to "Sex differs between this patient's visits. Check.",
+        "P07" to "Age does not follow the dates. Check which age is right.",
+        "P08" to "The patient record and the visits disagree on sex."
+    )
+
+    fun columns(code: String): List<String> = cols[code] ?: emptyList()
+    fun hint(code: String): String = say[code] ?: "Check this entry."
 }

@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -62,12 +64,16 @@ fun RegisterGrid(
     onCellClick: ((Int, Int) -> Unit)? = null,
     onRowLongClick: ((Int) -> Unit)? = null,
     rowTint: ((Int) -> Color?)? = null,
-    highlight: String = ""
+    highlight: String = "",
+    markCell: ((Int, Int) -> Boolean)? = null,
+    scrollTo: Int = -1
 ) {
     val s = MaterialTheme.colorScheme
     val hScroll = rememberScrollState()
     val pinned = frozen.coerceIn(0, columns.size)
     val interactive = onRowClick != null || onCellClick != null || onRowLongClick != null
+    val listState = rememberLazyListState()
+    LaunchedEffect(scrollTo, rows.size) { if (scrollTo in 0 until rows.size) listState.scrollToItem(scrollTo) }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(4.dp),
@@ -97,7 +103,7 @@ fun RegisterGrid(
                     Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant)
                 }
             } else {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
                     itemsIndexed(rows) { idx, row ->
                         val tint = rowTint?.invoke(idx)
                         GridLine(
@@ -115,7 +121,8 @@ fun RegisterGrid(
                             GridCell(
                                 c.width, row.getOrElse(i) { "" },
                                 HandStyle.copy(fontSize = 19.sp, lineHeight = 20.sp),
-                                s.secondary, c.align, s.outlineVariant, i == pinned - 1, 2, click, highlight
+                                s.secondary, c.align, s.outlineVariant, i == pinned - 1, 2, click, highlight,
+                                markCell?.invoke(idx, i) == true
                             )
                         }
                     }
@@ -146,6 +153,7 @@ private fun GridLine(
 
 private val MatchBackground = Color(0xFFFFD54A)
 private val MatchCell = Color(0xFFFFF4B8)
+private val FlagCell = Color(0xFFFFB347)
 
 /** The text with every match of [q] marked, ignoring upper and lower case. */
 private fun marked(text: String, q: String): AnnotatedString {
@@ -176,7 +184,8 @@ private fun GridCell(
     strongRight: Boolean,
     maxLines: Int,
     modifier: Modifier,
-    highlight: String = ""
+    highlight: String = "",
+    flagged: Boolean = false
 ) {
     val strong = MaterialTheme.colorScheme.primary
     val hit = highlight.isNotBlank() && text.contains(highlight.trim(), ignoreCase = true)
@@ -184,7 +193,7 @@ private fun GridCell(
         modifier
             .width(width)
             .fillMaxHeight()
-            .then(if (hit) Modifier.background(MatchCell) else Modifier)
+            .then(if (flagged) Modifier.background(FlagCell) else if (hit) Modifier.background(MatchCell) else Modifier)
             .drawBehind {
                 val w = (if (strongRight) 2.dp else 1.dp).toPx()
                 drawLine(if (strongRight) strong else line, Offset(size.width - w / 2, 0f), Offset(size.width - w / 2, size.height), w)

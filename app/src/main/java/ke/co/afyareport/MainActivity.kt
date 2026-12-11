@@ -53,6 +53,7 @@ import ke.co.afyareport.ui.collect.CollectScreen
 import ke.co.afyareport.ui.home.HomeScreen
 import ke.co.afyareport.ui.patients.AddPatientScreen
 import ke.co.afyareport.ui.patients.EditEnrolmentScreen
+import ke.co.afyareport.ui.patients.MergeScreen
 import ke.co.afyareport.ui.patients.PatientDetailScreen
 import ke.co.afyareport.ui.patients.PatientsScreen
 import ke.co.afyareport.ui.patients.PermanentRegisterScreen
@@ -294,7 +295,29 @@ private fun AppNav(repo: Repo, prefs: RegisterPrefs, drafts: DraftStore) {
                 CountsScreen(repo = repo, onBack = { nav.popBackStack() })
             }
             composable("audit") {
-                AuditRoute(repo = repo, onBack = { nav.popBackStack() })
+                AuditRoute(
+                    repo = repo,
+                    onBack = { nav.popBackStack() },
+                    onOpenRegister = { nav.navigate("book") },
+                    onOpenPatient = { id -> nav.navigate("patient/$id") },
+                    onMerge = { a, b, v -> nav.navigate("merge/$a?b=$b&visit=$v") }
+                )
+            }
+            composable(
+                route = "merge/{a}?b={b}&visit={visit}",
+                arguments = listOf(
+                    navArgument("a") { type = NavType.LongType },
+                    navArgument("b") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("visit") { type = NavType.LongType; defaultValue = 0L }
+                )
+            ) { be ->
+                MergeScreen(
+                    repo = repo,
+                    aId = be.arguments?.getLong("a") ?: 0L,
+                    bId = be.arguments?.getLong("b") ?: 0L,
+                    visitId = be.arguments?.getLong("visit") ?: 0L,
+                    onBack = { nav.popBackStack() }
+                )
             }
             composable("backup") {
                 BackupScreen(onBack = { nav.popBackStack() })

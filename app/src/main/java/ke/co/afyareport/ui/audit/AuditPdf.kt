@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import ke.co.afyareport.domain.AuditResult
+import ke.co.afyareport.domain.cleanAudit
 import ke.co.afyareport.domain.Severity
 import kotlin.math.max
 
@@ -34,7 +35,7 @@ object AuditPdf {
             o += 4 to ""
             o += 2 to "[${f.severity}] ${f.code} ${f.title} (${f.count})"
             o += 0 to f.explain
-            f.items.forEachIndexed { i, s -> o += 0 to "  ${i + 1}. $s" }
+            f.items.forEachIndexed { i, s -> o += 0 to "  ${i + 1}. ${cleanAudit(s)}" }
             if (f.count > f.items.size) o += 0 to "  ... and ${f.count - f.items.size} more not listed"
         }
         o += 4 to ""

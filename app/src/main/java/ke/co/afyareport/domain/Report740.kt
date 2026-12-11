@@ -148,9 +148,6 @@ fun buildReport740(
 
     fun hasComp(v: VisitEntity, code: String) = code in csvSet(v.complications)
 
-    notes += "Every patient is counted once on each line. A patient recorded with diabetes at one visit and hypertension at another is counted as co-morbid."
-    notes += "Cumulative lines count patients seen in the 365 days up to the last date of the report. Every other line counts patients seen in the report dates."
-    notes += "Newly diagnosed lines count a patient only in the month it was first recorded."
 
     section("DIABETES")
     groupLines(
@@ -239,7 +236,7 @@ fun buildReport740(
     manual("Total deaths due to diabetes complications", typed.sumOf { it.deathDmM }, typed.sumOf { it.deathDmF })
     manual("Total deaths due to hypertension complications", typed.sumOf { it.deathHtnM }, typed.sumOf { it.deathHtnF })
     if (typed.isEmpty()) {
-        notes += "Nothing is typed in yet for admissions and deaths in these dates, so they show a dash. Use the Admissions and deaths button."
+        notes += "Admissions and deaths are not typed in yet for these dates. Use the Admissions and deaths button."
     }
 
     val noSex = seen.count { sexOf[it] != "M" && sexOf[it] != "F" }
